@@ -159,12 +159,12 @@ test("feed ideas without entries do not invent preview text or an entry date", (
   assert.doesNotMatch(html, /idea-card-preview/);
 });
 
-test("title menu actions show a decorative pencil icon for both adding and editing titles", () => {
+test("saved bolts offer Edit title with a decorative pencil icon, including untitled bolts", () => {
   for (const title of ["", "A bolt"]) {
     const document = parseDocument(renderToStaticMarkup(createElement(IdeaDetail, {
       idea: { id: ideaId, title, pendingDismissal: false, archivedAt: null, entries: [] },
     })));
-    const button = DomUtils.findOne((node) => node.name === "button" && DomUtils.textContent(node).trim() === (title ? "Edit title" : "Add title"), document.children);
+    const button = DomUtils.findOne((node) => node.name === "button" && DomUtils.textContent(node).trim() === "Edit title", document.children);
     assert.ok(button);
     const icon = DomUtils.findOne((node) => node.name === "svg", button.children);
     assert.equal(icon?.attribs["aria-hidden"], "true");
@@ -173,21 +173,34 @@ test("title menu actions show a decorative pencil icon for both adding and editi
   }
 });
 
-test("New bolt starts with a focused entry editor and an optional title in the options menu", () => {
+test("New bolt shows a title input and focused entry editor without a title menu", () => {
   const html = renderToStaticMarkup(createElement(NewIdeaPage));
   assert.match(html, /class="detail-sheet"/);
   assert.match(html, /<h1 class="visually-hidden">New bolt<\/h1>/);
-  assert.match(html, /aria-label="Bolt options"/);
-  assert.match(html, /Add title/);
+  assert.doesNotMatch(html, /aria-label="Bolt options"|Add title/);
+  const document = parseDocument(html);
+  const title = DomUtils.findOne((node) => node.name === "input" && node.attribs.name === "title", document.children);
+  assert.ok(title);
+  assert.notEqual(title.attribs.type, "hidden");
+  assert.equal(title.attribs.required, undefined);
+  assert.equal(title.attribs.placeholder, "Title...");
+  assert.notEqual(title.attribs.class, "idea-title-input");
+  assert.equal(title.attribs.maxLength ?? title.attribs.maxlength, "200");
+  const titleLabel = DomUtils.findOne((node) => node.name === "label" && node.attribs.for === title.attribs.id, document.children);
+  assert.equal(titleLabel?.attribs.class, "visually-hidden");
   assert.match(html, /name="content"/);
   assert.doesNotMatch(html, /Start with an entry/);
   const label = DomUtils.findOne((node) => node.name === "label" && node.attribs.for === "entry-content", parseDocument(html).children);
   assert.equal(label?.attribs.class, "visually-hidden");
   assert.equal(DomUtils.textContent(label!), "Entry");
   assert.match(html, /<textarea[^>]*autofocus/i);
-  assert.match(html, /Add entry/);
+  const save = DomUtils.findOne((node) => node.name === "button" && DomUtils.textContent(node) === "Save", document.children);
+  assert.ok(save);
+  assert.equal(save.attribs.type, "submit");
+  assert.ok(save.parent && "attribs" in save.parent && save.parent.attribs.class.includes("new-idea-actions"));
+  assert.doesNotMatch(html, /Add entry/);
   assert.match(html, /href="\/"/);
-  assert.doesNotMatch(html, /idea-title-input|Save idea|Save title/);
+  assert.doesNotMatch(html, /Save idea|Save title/);
 });
 
 test("Bolts empty home explains how to start without fake ideas", () => {
@@ -218,7 +231,7 @@ test("idea detail renders the title, dated entries, line breaks and entry form",
   assert.match(html, /<h1>Make a list of inspiring people<\/h1>/);
   assert.match(html, /dateTime="2026-11-18T10:00:00.000Z"/i);
   assert.match(html, /2026-11-18/);
-  assert.match(html, /A useful discovery\.\nA second thought\./);
+  assert.match(html, /A useful discovery\.<br\/>\nA second thought\./);
   assert.match(html, /href="https:\/\/example.com"/);
   assert.match(html, /href="\/"/);
   assert.match(html, /name="content"/);
@@ -242,12 +255,12 @@ test("idea detail renders the title, dated entries, line breaks and entry form",
   assert.doesNotMatch(html, /Dated automatically when you save/);
 });
 
-test("untitled bolts keep accessible navigation and expose Add title without a visible placeholder heading", () => {
+test("untitled bolts keep accessible navigation and expose Edit title without a visible placeholder heading", () => {
   const idea = { ...schedule, id: ideaId, title: "", pendingDismissal: false, entries: [] };
   const html = renderToStaticMarkup(createElement(IdeaDetail, { idea }));
   assert.match(html, /<h1 class="visually-hidden">Untitled bolt<\/h1>/);
-  assert.match(html, /Add title/);
-  assert.doesNotMatch(html, /idea-title-input|Edit title/);
+  assert.match(html, /Edit title/);
+  assert.doesNotMatch(html, /idea-title-input|Add title/);
   const feedHtml = renderToStaticMarkup(createElement(IdeaList, feed([{ ...idea, _count: { entries: 0 } }])));
   assert.match(feedHtml, new RegExp(`href="/ideas/${ideaId}"[^>]*>Untitled bolt</a>`));
   assert.match(feedHtml, /Actions for Untitled bolt/);

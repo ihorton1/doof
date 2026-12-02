@@ -1,22 +1,44 @@
-function trimUrlEnd(candidate: string) {
-  const pairs: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
-  let text = candidate;
-  while (text) {
-    text = text.replace(/[.,!?;:]+$/, "");
-    const closing = text.at(-1) ?? "";
-    const opening = pairs[closing];
-    if (!opening || text.split(closing).length <= text.split(opening).length) break;
-    text = text.slice(0, -1);
+import type { Nodes } from "mdast";
+import { unified } from "unified";
+import remarkParse from "remark-parse";
+import remarkGfm from "remark-gfm";
+
+const parser = unified().use(remarkParse).use(remarkGfm);
+
+export function entryLinkHref(url: string, label?: string) {
+  const href = /^www\./i.test(url) ? `https://${url}`
+    : label && /^www\./i.test(label) && url === `http://${label}` ? `https://${label}` : url;
+  if (!URL.canParse(href)) return null;
+  return ["http:", "https:"].includes(new URL(href).protocol) ? href : null;
+}
+
+function walk(node: Nodes, visit: (node: Nodes) => void) {
+  visit(node);
+  if ("children" in node) {
+    for (const child of node.children) walk(child, visit);
   }
-  return text;
+}
+
+function labelText(node: Nodes): string {
+  if ("children" in node) return node.children.map(labelText).join("");
+  if ("value" in node) return node.value;
+  return "alt" in node ? node.alt ?? "" : "";
 }
 
 export function extractEntryLinks(text: string) {
+  const tree = parser.parse(text);
+  const definitions = new Map<string, string>();
+  walk(tree, (node) => {
+    if (node.type === "definition" && !definitions.has(node.identifier)) definitions.set(node.identifier, node.url);
+  });
   const links: { index: number; label: string; href: string }[] = [];
-  for (const match of text.matchAll(/\b(?:https?:\/\/|www\.)[^\s<>"'\u2018\u2019\u201c\u201d]+/gi)) {
-    const label = trimUrlEnd(match[0]);
-    const href = /^www\./i.test(label) ? `https://${label}` : label;
-    if (URL.canParse(href)) links.push({ index: match.index, label, href });
-  }
+  walk(tree, (node) => {
+    const url = node.type === "link" || node.type === "image" ? node.url
+      : node.type === "linkReference" || node.type === "imageReference" ? definitions.get(node.identifier)
+      : undefined;
+    const label = labelText(node);
+    const href = url ? entryLinkHref(url, label) : null;
+    if (href && url) links.push({ index: links.length, label: label || url, href });
+  });
   return links;
 }

@@ -2,6 +2,7 @@ import { z } from "zod";
 import type { Prisma } from "../generated/prisma/client";
 import { activeIdeaWhere, ideaFeedSelect, ideaIdSchema, type IdeaSummary } from "./ideas";
 import { getPrisma } from "./prisma";
+import { londonDayStart } from "./idea-schedule";
 
 export const IDEA_PAGE_SIZE = 10;
 export const searchQuerySchema = z.string().trim().max(200, "Keep your search to 200 characters or fewer.");
@@ -20,10 +21,15 @@ export type IdeaPageRequest = z.infer<typeof ideaPageRequestSchema>;
 export type IdeaPage = { ideas: IdeaSummary[]; nextCursor: IdeaCursor | null };
 export type IdeaPageResult = { page: IdeaPage; error?: never } | { error: string; page?: never };
 
-export function ideaPageArgs(request: IdeaPageRequest) {
+export function ideaPageArgs(request: IdeaPageRequest, newToday = false) {
   const filters: Prisma.IdeaWhereInput[] = [activeIdeaWhere];
   if (request.kind === "due") {
-    filters.push({ archivedAt: null, dueAt: { lte: new Date(request.asOf) } });
+    const asOf = new Date(request.asOf);
+    const start = londonDayStart(asOf);
+    filters.push({
+      archivedAt: null, dueAt: { lte: asOf },
+      createdAt: newToday ? { gte: start, lte: asOf } : { lt: start },
+    });
   } else {
     const literal = request.query.replace(/[\\%_]/g, "\\$&");
     filters.push({
@@ -35,7 +41,12 @@ export function ideaPageArgs(request: IdeaPageRequest) {
   }
   if (request.cursor) {
     const { dueAt, createdAt, id } = request.cursor;
-    filters.push({
+    filters.push(newToday ? {
+      OR: [
+        { createdAt: { lt: new Date(createdAt) } },
+        { createdAt: new Date(createdAt), id: { lt: id } },
+      ],
+    } : {
       OR: [
         { dueAt: { gt: new Date(dueAt) } },
         { dueAt: new Date(dueAt), createdAt: { gt: new Date(createdAt) } },
@@ -45,14 +56,28 @@ export function ideaPageArgs(request: IdeaPageRequest) {
   }
   return {
     where: { AND: filters },
-    orderBy: [{ dueAt: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+    orderBy: newToday
+      ? [{ createdAt: "desc" }, { id: "desc" }]
+      : [{ dueAt: "asc" }, { createdAt: "asc" }, { id: "asc" }],
     take: IDEA_PAGE_SIZE + 1,
     select: ideaFeedSelect,
   } satisfies Prisma.IdeaFindManyArgs;
 }
 
 export async function getIdeaPage(request: IdeaPageRequest): Promise<IdeaPage> {
-  const rows = await getPrisma().idea.findMany(ideaPageArgs(request));
+  const cursorIsNew = request.kind === "due" && request.cursor !== null
+    && new Date(request.cursor.createdAt) >= londonDayStart(new Date(request.asOf));
+  const rows: IdeaSummary[] = [];
+  if (request.kind === "due" && (!request.cursor || cursorIsNew)) {
+    rows.push(...await getPrisma().idea.findMany(ideaPageArgs(request, true)));
+  }
+  if (rows.length <= IDEA_PAGE_SIZE) {
+    const remaining = cursorIsNew ? { ...request, cursor: null } : request;
+    rows.push(...await getPrisma().idea.findMany({
+      ...ideaPageArgs(remaining),
+      take: IDEA_PAGE_SIZE + 1 - rows.length,
+    }));
+  }
   const ideas = rows.slice(0, IDEA_PAGE_SIZE);
   const last = ideas.at(-1);
   return {

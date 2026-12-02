@@ -27,6 +27,14 @@ export const entryDraftSchema = z.object({
 
 export const entrySchema = entryDraftSchema.safeExtend({ ideaId: ideaIdSchema });
 
+export const newIdeaDraftSchema = z.object({
+  ...entryDraftSchema.shape,
+  title: ideaTitleSchema,
+}).refine((idea) => idea.title.length > 0 || parseEntryContent(idea.content).content.length > 0 || idea.imageCount > 0, {
+  message: "Add a title, write an entry or paste an image to save this bolt.",
+  path: ["content"],
+});
+
 export type SaveState = {
   error?: string;
   saved?: boolean;

@@ -19,6 +19,17 @@ export function londonDayAfter(now: Date, days: number) {
   if (!Number.isFinite(now.getTime()) || !Number.isInteger(days) || days < 1) {
     throw new Error("Bolts: scheduling requires a valid date and a positive whole number of days.");
   }
+  return londonMidnight(now, days);
+}
+
+export function londonDayStart(now: Date) {
+  if (!Number.isFinite(now.getTime())) {
+    throw new Error("Bolts: finding the London day requires a valid date.");
+  }
+  return londonMidnight(now, 0);
+}
+
+function londonMidnight(now: Date, days: number) {
   const parts = londonDate.formatToParts(now);
   const part = (type: Intl.DateTimeFormatPartTypes) => Number(parts.find((value) => value.type === type)!.value);
   const target = Date.UTC(part("year"), part("month") - 1, part("day") + days);

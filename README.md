@@ -38,19 +38,33 @@ Also set `BOLTS_APP_PASSWORD` and an independent `BOLTS_COOKIE_SECRET` of at
 least 16 characters. These are server-only variables; keep them out of source
 control. Production stores them as Azure Container App secret references.
 
-The home page (`/bolts/`) shows only due bolts, ordered by due time, then creation
-time (older first), then ID for stable ties. It initially loads 10 and loads the
+The home page (`/bolts/`) shows only due bolts. Bolts created today in **Europe/London**
+appear first, newest first (then ID descending for stable ties). Other due bolts
+are ordered by due time, then creation time (older first), then ID for stable ties.
+It initially loads 10 and loads the
 next 10 as you scroll; **Load more** also works without automatic scrolling.
 Each card
 previews the latest entry (up to three lines) and the date that entry was added,
 using the same UTC date format as the idea page. Ideas without entries show no
 preview or entry date. **New bolt**, marked with a lightning bolt beside **Search bolts** in the bottom navigation,
 opens a dedicated idea widget at `/bolts/ideas/new/`, focused on the entry editor.
-Titles are optional: use the top-right three-dot menu's **Add title** option,
-or **Edit title** on a titled bolt. Clearing a title leaves the bolt untitled.
-Nothing is saved until **Add entry** is used; **Due bolts** returns to the feed
-without creating an idea. Saving creates the bolt and its first entry together and
+The new-bolt form shows an optional title and entry editor. Provide a title,
+an entry, or both (an image-only entry also works), then choose the centered **Save** button.
+Existing bolts offer **Edit title** in the top-right three-dot menu, including
+untitled bolts. Clearing a title leaves the bolt untitled.
+Nothing is saved until **Save** is used; **Due bolts** returns to the feed
+without creating an idea. Saving creates the bolt and, if provided, its first entry together and
 opens `/bolts/ideas/<id>/`. Untitled feed cards are labelled **Untitled bolt**.
+Saved bolts show **Add entry** for adding further entries.
+When the initial entry is a single HTTP/HTTPS or `www.` link and you have not
+edited the title, Bolts suggests the page title after a short pause. It prefers
+an article's JSON-LD headline, then Open Graph, Twitter and HTML title metadata;
+news/article metadata is recognised but other webpages work too. The suggestion
+stays editable and the original link is kept unchanged. Changing the link replaces
+an automatic suggestion; editing or clearing the title switches to manual control.
+Lookup failures show a notice and never block **Save**. Only signed-in users can
+request lookups. The server fetches public HTML directly, without forwarding your
+cookies, and applies the same address, redirect, size and time limits as recipe imports.
 Each idea page shows its title, when present, and entries in oldest-first order,
 with a focused **Add to this idea** form. Changing a title leaves entries and
 scheduling unchanged. Entries
@@ -70,7 +84,12 @@ header, with the logo centered and the three-dot menu on the right, and remains
 available for normal navigation. The home logo is also centered, and the home panel
 has no outline border. Bolt and home panels share the same top position
 so navigating between them does not shift the panel vertically.
-Text and line breaks are preserved; entries are plain text, not HTML.
+Entries support Markdown: headings, bold, italics, strikethrough, lists, quotes,
+code blocks, tables and labelled links. Ordinary line breaks are preserved.
+The same formatting appears in entries, to-dos and three-line feed previews.
+Editing shows the original Markdown source. Raw HTML is displayed as text, never
+executed, and only HTTP/HTTPS links are clickable. Markdown images become links
+rather than loading external images; pasted image attachments still appear inline.
 Start an entry with `[]` to make the whole entry a to-do, for example
 `[] Read this article`. A **To-do** indicator appears while typing; the prefix is
 removed when saved. To-do entries have a checkbox to complete or reopen them,
@@ -113,6 +132,8 @@ edited there as well as in **Entries**. **Links** lists web addresses and breako
 bolt links from all saved entries in entry order, with their labels and entry dates. Repeated
 links remain listed where they were shared; no external previews are fetched.
 Web links open in a new tab; bolt links open in the same tab.
+Markdown links (including reference links) use their labels in **Links**;
+URLs inside inline or fenced code are not collected.
 Switching views preserves unsaved entry drafts.
 Opening a bolt does not change its schedule. After adding an entry, **Done for
 now**, beside **Add entry**, dismisses it until midnight the next calendar day in **Europe/London** and
@@ -124,8 +145,11 @@ actions; it never commits one automatically. Swipe right, tap elsewhere or press
 Escape to close them. Normal vertical scrolling and entry links remain available.
 **Snooze** hides a due bolt for successively 1, 3, 7, 14, 30 and 60 calendar days;
 further snoozes stay at 60 days. All intervals run from the action's London date,
-not the old due date, and respect daylight saving time. New ideas first surface
-the next day; existing ideas are immediately eligible after migration.
+not the old due date, and respect daylight saving time. New bolts, including
+breakouts, are immediately due and stay at the top for their creation day.
+The next London day, untouched bolts remain due but return to normal ordering.
+Snoozing, archiving or using **Done for now** removes a new bolt from today's feed
+as usual.
 The feed uses a fixed due-time cutoff while scrolling; refresh to see newly due
 bolts. There are no catch-up appearances after time away.
 The floating **Search bolts** and **New bolt** buttons stay side by side at the

@@ -39,17 +39,27 @@ test("bolt shell preserves the detail layout, accessible home link and children"
   assert.match(html, /<p>A bolt<\/p><\/article><\/main>/);
 });
 
-test("saved and new bolt headers put Due bolts, the logo and options together before the title", () => {
+test("bolt headers keep Due bolts and the logo, with options only for saved bolts", () => {
   for (const props of [{}, { ideaId: "cmivnlm9w0000356l5ih14d7z", title: "A thought" }]) {
     const document = parseDocument(renderToStaticMarkup(createElement(IdeaHeader, props)));
     const header = DomUtils.findOne((node) => node.name === "header", document.children)!;
     const children = DomUtils.findAll((node) => node.parent === header, header.children);
-    assert.deepEqual(children.map((node) => node.name), ["a", "p", "details", "h1"]);
+    assert.deepEqual(children.map((node) => node.name), "ideaId" in props ? ["a", "p", "details", "h1"] : ["a", "p", "h1"]);
     assert.equal(children[0].attribs.href, "/");
     assert.match(DomUtils.textContent(children[0]), /Due bolts/);
     assert.equal(children[1].attribs.class, "wordmark");
-    const options = DomUtils.findOne((node) => node.name === "summary", children[2].children)!;
-    assert.equal(options.attribs["aria-label"], "Bolt options");
+    if ("ideaId" in props) {
+      const options = DomUtils.findOne((node) => node.name === "summary", children[2].children)!;
+      assert.equal(options.attribs["aria-label"], "Bolt options");
+    }
+  }
+});
+
+test("a nonblank new-bolt title makes the entry optional, without relaxing existing entry forms", () => {
+  for (const props of [{}, { title: " \n " }, { title: "A thought" }, { ideaId: "cmivnlm9w0000356l5ih14d7z", title: "A thought" }]) {
+    const document = parseDocument(renderToStaticMarkup(createElement(NewEntryForm, props)));
+    const entry = DomUtils.findOne((node) => node.name === "textarea", document.children)!;
+    assert.equal("required" in entry.attribs, Boolean("ideaId" in props || !props.title?.trim()));
   }
 });
 

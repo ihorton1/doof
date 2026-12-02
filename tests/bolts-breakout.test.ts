@@ -71,6 +71,8 @@ test("breakout titles use the first line and stay within the title limit", () =>
 });
 
 test("breakout atomically moves the existing entry, leaves a dated link and opens the new bolt", async (t) => {
+  const now = new Date("2026-11-22T12:00:00Z");
+  t.mock.timers.enable({ apis: ["Date"], now });
   const { transaction, create, move, link, revalidate } = await setup(t);
   await assert.rejects(() => breakOutEntry(ideaId, entryId, {}, data(" New bolt ")), /NEXT_REDIRECT/);
   assert.equal(transaction.mock.callCount(), 1);
@@ -78,6 +80,7 @@ test("breakout atomically moves the existing entry, leaves a dated link and open
   assert.equal(bolt.title, "New bolt");
   assert.equal(bolt.pendingDismissal, true);
   assert.ok(bolt.dueAt instanceof Date);
+  assert.equal(bolt.dueAt.toISOString(), now.toISOString());
   assert.deepEqual(move.mock.calls[0].arguments[0], {
     where: { id: entryId, ideaId, linkedIdeaId: null, idea: { deletedAt: null } },
     data: { ideaId: newIdeaId }, select: { createdAt: true, content: true },

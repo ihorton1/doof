@@ -98,7 +98,7 @@ test("entry breakouts preserve data, leave links, reject duplicates and roll bac
     assert.equal(bolt.title, title);
     assert.equal(bolt.pendingDismissal, true);
     assert.equal(bolt.archivedAt, null);
-    assert.ok(bolt.dueAt > bolt.createdAt);
+    assert.ok(bolt.dueAt <= new Date(), "A breakout must be immediately due");
 
     for (const id of [original.id, link.id, "cmivnlm9w0000356l5ih14d7z"]) {
       await assert.rejects(moveEntryToBolt(prisma, source.id, id, title), { code: "P2025" });
@@ -261,6 +261,70 @@ test("to-do completion persists independently of notes, links and bolt schedulin
     assert.equal((await prisma.ideaEntry.updateMany({ where, data: { completedAt } })).count, 0);
   } finally {
     await prisma.idea.delete({ where: { id: idea.id } });
+  }
+});
+
+test("new bolts lead today's paged feed and return to normal ordering tomorrow", async () => {
+  const prisma = getPrisma();
+  const databases = await prisma.$queryRaw<{ name: string }[]>`SELECT current_database() AS name`;
+  assert.equal(databases[0].name, "bolts_dev", "Refusing to write test data outside bolts_dev");
+  const marker = `new-today-${randomUUID()}`;
+  const asOf = new Date("1901-06-02T12:00:00Z");
+  const start = new Date("1901-06-02T00:00:00Z");
+  const tomorrow = new Date("1901-06-03T12:00:00Z");
+  const request: IdeaPageRequest = { kind: "due", asOf: asOf.toISOString(), cursor: null };
+  try {
+    await prisma.idea.createMany({ data: [
+      ...Array.from({ length: 13 }, (_, i) => ({
+        title: `${marker} new ${i}`,
+        createdAt: new Date(asOf.getTime() - Math.floor(i / 2) * 60000), dueAt: asOf,
+      })),
+      ...Array.from({ length: 12 }, (_, i) => ({
+        title: `${marker} old ${i}`, createdAt: new Date("1899-01-01T00:00:00Z"),
+        dueAt: new Date(i < 6 ? "1900-01-01T00:00:00Z" : "1900-01-02T00:00:00Z"),
+      })),
+      { title: `${marker} archived`, createdAt: asOf, dueAt: asOf, archivedAt: asOf },
+      { title: `${marker} deleted`, createdAt: asOf, dueAt: asOf, deletedAt: asOf },
+      { title: `${marker} snoozed`, createdAt: asOf, dueAt: new Date("1901-06-04T00:00:00Z") },
+      { title: `${marker} dismissed`, createdAt: asOf, dueAt: new Date("1901-06-03T00:00:00Z") },
+      { title: `${marker} after cutoff`, createdAt: new Date(asOf.getTime() + 60000), dueAt: asOf },
+    ] });
+    const newRows = await prisma.idea.findMany({
+      where: { title: { startsWith: `${marker} new` } }, orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    });
+    const oldRows = await prisma.idea.findMany({
+      where: { title: { startsWith: `${marker} old` } }, orderBy: [{ dueAt: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+    });
+    const expected = [...newRows, ...oldRows].map((idea) => idea.id);
+    const first = await getIdeaPage(request);
+    assert.deepEqual(first.ideas.map((idea) => idea.id), expected.slice(0, 10));
+    assert.ok(first.ideas.every((idea) => idea.createdAt >= start));
+    assert.ok(first.nextCursor);
+    await prisma.idea.update({ where: { id: first.nextCursor.id }, data: { deletedAt: asOf } });
+    const second = await getIdeaPage({ ...request, cursor: first.nextCursor });
+    assert.deepEqual(second.ideas.map((idea) => idea.id), expected.slice(10, 20));
+    assert.ok(second.nextCursor);
+    await prisma.idea.update({ where: { id: second.nextCursor.id }, data: { dueAt: new Date("2100-01-01T00:00:00Z") } });
+    const third = await getIdeaPage({ ...request, cursor: second.nextCursor });
+    assert.deepEqual(third.ideas.map((idea) => idea.id), expected.slice(20));
+    assert.equal(third.nextCursor, null);
+
+    const tomorrowExpected = await prisma.idea.findMany({
+      where: { title: { startsWith: marker }, deletedAt: null, archivedAt: null, dueAt: { lte: tomorrow } },
+      orderBy: [{ dueAt: "asc" }, { createdAt: "asc" }, { id: "asc" }],
+    });
+    const tomorrowIds: string[] = [];
+    let page = await getIdeaPage({ ...request, asOf: tomorrow.toISOString() });
+    for (let count = 0; count < 5; count++) {
+      tomorrowIds.push(...page.ideas.map((idea) => idea.id));
+      if (!page.nextCursor) break;
+      page = await getIdeaPage({ ...request, asOf: tomorrow.toISOString(), cursor: page.nextCursor });
+    }
+    assert.equal(page.nextCursor, null);
+    assert.deepEqual(tomorrowIds, tomorrowExpected.map((idea) => idea.id));
+    assert.equal(tomorrowIds[0], oldRows[0].id, "Untouched new bolts must lose priority tomorrow, not disappear");
+  } finally {
+    await prisma.idea.deleteMany({ where: { title: { startsWith: marker } } });
   }
 });
 
