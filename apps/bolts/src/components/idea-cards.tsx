@@ -77,7 +77,7 @@ export function IdeaCards({ initialPage, request, preview = false }: { initialPa
                     {latestEntry.createdAt.toISOString().slice(0, 10)}
                   </time>
                   {latestEntry.isTodo && <span className="todo-status">{latestEntry.completedAt ? "Completed" : "To-do"}</span>}
-                  {(latestEntry.content || latestEntry.linkedIdeaId) && <p><EntryText text={latestEntry.content} linkedIdeaId={latestEntry.linkedIdeaId} /></p>}
+                  {(latestEntry.content || latestEntry.linkedIdeaId) && <EntryText text={latestEntry.content} linkedIdeaId={latestEntry.linkedIdeaId} />}
                   <EntryImages images={latestEntry.images} compact />
                 </div>
               )}

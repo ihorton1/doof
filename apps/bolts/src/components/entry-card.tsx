@@ -111,7 +111,7 @@ export function EntryCard({ ideaId, entry }: { ideaId: string; entry: Entry }) {
             </div>
           </details>
           {entry.isTodo && <TodoCheckbox ideaId={ideaId} entry={entry} />}
-          {(entry.content || entry.linkedIdeaId) && <p><EntryText text={entry.content} linkedIdeaId={entry.linkedIdeaId} /></p>}
+          {(entry.content || entry.linkedIdeaId) && <EntryText text={entry.content} linkedIdeaId={entry.linkedIdeaId} />}
         </>
       )}
       {!editing && <EntryImages images={entry.images} />}

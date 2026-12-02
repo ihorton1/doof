@@ -168,7 +168,7 @@ h1 {
 .entry-link { color: var(--link); text-decoration: underline; text-underline-offset: 0.15em; overflow-wrap: anywhere; }
 .entry-bolt-link { display: block; color: inherit; text-decoration: none; }
 .idea-card-preview .entry-link { position: relative; z-index: 1; }
-.idea-card-preview p {
+.idea-card-preview .entry-markdown {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
@@ -177,7 +177,6 @@ h1 {
   color: var(--secondary-text);
   font-size: 0.875rem;
   line-height: 1.5;
-  white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 .idea-card-meta { display: flex; justify-content: space-between; color: var(--muted); font-size: 0.75rem; }
@@ -312,6 +311,9 @@ h1 {
 .form-footer .button { flex-shrink: 0; }
 .entry-actions { justify-content: flex-end; flex-wrap: wrap; }
 .entry-actions .done-for-now { margin-right: auto; }
+.new-idea-actions { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); }
+.new-idea-actions > .button { grid-column: 2; grid-row: 1; }
+.new-idea-actions > .todo-draft { grid-column: 1; grid-row: 1; justify-self: start; }
 .save-status { margin: 0; color: var(--muted); font-size: 0.75rem; line-height: 1.5; }
 
 .back-link {
@@ -389,7 +391,26 @@ h1 {
 .entry-image-remove:hover { background: var(--hover); }
 .entry-image-remove:disabled { cursor: wait; }
 .entry-card time, .idea-card-preview time { color: var(--muted); font-size: 0.6875rem; letter-spacing: 0.03em; }
-.entry-card p { margin: 0.25rem 0 0; font-size: 0.9375rem; line-height: 1.5; white-space: pre-wrap; overflow-wrap: anywhere; }
+.entry-markdown { min-width: 0; margin-top: 0.25rem; font-size: 0.9375rem; line-height: 1.5; overflow-wrap: anywhere; }
+.entry-markdown :where(p, ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6) { margin: 0.75rem 0 0; }
+.entry-markdown > :first-child, .entry-bolt-link > :nth-child(2) { margin-top: 0; }
+.entry-bolt-link > p:first-of-type { display: inline; }
+.entry-markdown :where(ul, ol) { padding-left: 1.5rem; }
+.entry-markdown :where(h1, h2, h3, h4, h5, h6) { font-size: 1.1em; line-height: 1.4; }
+.entry-markdown h1 { font-size: 1.3em; }
+.entry-markdown h2 { font-size: 1.2em; }
+.entry-markdown blockquote { margin-left: 0; padding-left: 0.875rem; border-left: 3px solid var(--outline); color: var(--muted-strong); }
+.entry-markdown code { padding: 0.125rem 0.25rem; border-radius: 0.25rem; background: var(--surface); font-size: 0.875em; }
+.entry-markdown pre { max-width: 100%; padding: 0.75rem; border-radius: 0.5rem; background: var(--surface); overflow-x: auto; }
+.entry-markdown pre code { padding: 0; white-space: pre; }
+.entry-table { max-width: 100%; overflow-x: auto; }
+.entry-markdown table { border-collapse: collapse; }
+.entry-markdown :where(th, td) { padding: 0.375rem 0.625rem; border: 1px solid var(--border); text-align: left; }
+.entry-markdown hr { margin: 0.75rem 0; border: 0; border-top: 1px solid var(--outline); }
+.entry-markdown .contains-task-list { padding-left: 0; list-style: none; }
+.entry-markdown .task-list-item input { margin-right: 0.5rem; }
+.idea-card-preview .entry-markdown :where(p, ul, ol, blockquote, pre, table, h1, h2, h3, h4, h5, h6) { margin-top: 0; }
+.idea-card-preview .entry-markdown :where(h1, h2, h3, h4, h5, h6) { font-size: inherit; line-height: inherit; }
 .todo-entry { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); gap: 0.25rem 0.5rem; }
 .todo-entry-heading { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
 .todo-toggle { display: flex; align-items: center; justify-content: center; width: 1.5rem; min-height: 1.5rem; }
@@ -397,9 +418,9 @@ h1 {
 .todo-toggle input[type="checkbox"] { width: 1.125rem; height: 1.125rem; margin: 0; accent-color: var(--accent); cursor: pointer; }
 .todo-toggle input:disabled { cursor: wait; }
 .todo-entry > .form-error { grid-column: 1 / -1; }
-.todo-entry > p:not(.form-error) { grid-column: 2; grid-row: 2; margin: 0; }
+.todo-entry > .entry-markdown { grid-column: 2; grid-row: 2; margin: 0; }
 .todo-entry > .entry-images { grid-column: 2; }
-.todo-completed > p:not(.form-error) { color: var(--muted); text-decoration: line-through; }
+.todo-completed > .entry-markdown { color: var(--muted); text-decoration: line-through; }
 .todo-status { margin-left: 0.5rem; color: var(--muted-strong); font-size: 0.6875rem; }
 .todo-draft { margin-right: auto; padding: 0.25rem 0.625rem; border: 1px solid var(--accent); border-radius: 999px; color: var(--muted-strong); font-size: 0.75rem; }
 .entry-form { margin-top: 2.25rem; padding-top: 1.5rem; border-top: 1px solid var(--divider); }

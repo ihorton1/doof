@@ -6,10 +6,9 @@ import { updateIdeaTitle } from "../app/actions";
 import { ideaTitleSchema, type SaveState } from "../lib/ideas";
 import { useMenuDismiss } from "./use-menu-dismiss";
 
-export function IdeaHeader({ ideaId, title = "", onTitleChange, children }: {
+export function IdeaHeader({ ideaId, title = "", children }: {
   ideaId?: string;
   title?: string;
-  onTitleChange?: (title: string) => void;
   children?: React.ReactNode;
 }) {
   const [editing, setEditing] = useState(false);
@@ -21,7 +20,6 @@ export function IdeaHeader({ ideaId, title = "", onTitleChange, children }: {
     if (!input.success) return { error: input.error.issues[0].message };
     const result = ideaId ? await updateIdeaTitle(ideaId, previous, data) : { saved: true };
     if (result.saved) {
-      onTitleChange?.(input.data);
       setEditing(false);
     }
     return result;
@@ -31,7 +29,7 @@ export function IdeaHeader({ ideaId, title = "", onTitleChange, children }: {
     <header className="detail-header">
       <Link href="/" className="back-link"><span aria-hidden="true">&larr;</span> Due bolts</Link>
       <p className="wordmark"><span aria-hidden="true">&#9889;</span>{" "}bolts<span aria-hidden="true">.</span></p>
-      <details className="user-menu bolt-menu" ref={menuRef}>
+      {ideaId && <details className="user-menu bolt-menu" ref={menuRef}>
         <summary aria-label="Bolt options">
           <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="currentColor">
             <circle cx="5" cy="12" r="2" /><circle cx="12" cy="12" r="2" /><circle cx="19" cy="12" r="2" />
@@ -46,11 +44,11 @@ export function IdeaHeader({ ideaId, title = "", onTitleChange, children }: {
             <svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.75" strokeLinecap="round" strokeLinejoin="round">
               <path d="m16 3 5 5-12 12-6 1 1-6L16 3Zm-2 2 5 5" />
             </svg>
-            <span>{title ? "Edit title" : "Add title"}</span>
+            <span>Edit title</span>
           </button>
           {children}
         </div>
-      </details>
+      </details>}
       {editing ? (
         <form action={action} className="idea-form title-form" data-swipe-home-blocked="true">
           <label htmlFor="idea-title" className="visually-hidden">Idea title</label>

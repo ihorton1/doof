@@ -7,7 +7,7 @@ import nextHeaders from "next/headers";
 import nextCache from "next/cache";
 import { RequestCookies } from "next/dist/compiled/@edge-runtime/cookies";
 import { RequestCookiesAdapter } from "next/dist/server/web/spec-extension/adapters/request-cookies";
-import { londonDayAfter, snoozeDays } from "../apps/bolts/src/lib/idea-schedule";
+import { londonDayAfter, londonDayStart, snoozeDays } from "../apps/bolts/src/lib/idea-schedule";
 import { getIdeaPage, ideaPageArgs, ideaPageRequestSchema, searchQuerySchema, type IdeaPageRequest } from "../apps/bolts/src/lib/idea-feed";
 import { IdeaList } from "../apps/bolts/src/components/idea-list";
 import { IdeaDetail } from "../apps/bolts/src/components/idea-detail";
@@ -52,6 +52,18 @@ test("calendar scheduling uses London midnight across DST, year and month bounda
   assert.throws(() => londonDayAfter(new Date(), 0));
 });
 
+test("today's priority starts at London midnight, including DST transition days", () => {
+  for (const [now, expected] of [
+    ["2026-06-01T23:30:00Z", "2026-06-01T23:00:00.000Z"],
+    ["2026-03-29T12:00:00Z", "2026-03-29T00:00:00.000Z"],
+    ["2026-10-25T12:00:00Z", "2026-10-24T23:00:00.000Z"],
+    ["2026-12-31T23:59:59Z", "2026-12-31T00:00:00.000Z"],
+  ]) {
+    assert.equal(londonDayStart(new Date(now)).toISOString(), expected);
+  }
+  assert.throws(() => londonDayStart(new Date("invalid")));
+});
+
 test("due query has a fixed cutoff and lexicographic timestamp/ID cursor, not an offset", () => {
   const cursor = { dueAt: "2026-11-18T00:00:00.000Z", createdAt: "2026-11-01T00:00:00.000Z", id: ideaId };
   const args = ideaPageArgs({ ...dueRequest, cursor });
@@ -59,11 +71,28 @@ test("due query has a fixed cutoff and lexicographic timestamp/ID cursor, not an
   assert.deepEqual(args.orderBy, [{ dueAt: "asc" }, { createdAt: "asc" }, { id: "asc" }]);
   assert.deepEqual(args.where.AND, [
     { deletedAt: null },
-    { archivedAt: null, dueAt: { lte: new Date(dueRequest.asOf) } },
+    { archivedAt: null, dueAt: { lte: new Date(dueRequest.asOf) }, createdAt: { lt: new Date("2026-11-19T00:00:00Z") } },
     { OR: [
       { dueAt: { gt: new Date(cursor.dueAt) } },
       { dueAt: new Date(cursor.dueAt), createdAt: { gt: new Date(cursor.createdAt) } },
       { dueAt: new Date(cursor.dueAt), createdAt: new Date(cursor.createdAt), id: { gt: ideaId } },
+    ] },
+  ]);
+});
+
+test("new-today query uses the fixed London day and descending creation-time/ID cursor", () => {
+  const cursor = { dueAt: "2026-06-01T23:10:00.000Z", createdAt: "2026-06-01T23:10:00.000Z", id: ideaId };
+  const asOf = "2026-06-01T23:30:00.000Z";
+  const args = ideaPageArgs({ kind: "due", asOf, cursor }, true);
+  assert.deepEqual(args.orderBy, [{ createdAt: "desc" }, { id: "desc" }]);
+  assert.deepEqual(args.where.AND, [
+    { deletedAt: null },
+    { archivedAt: null, dueAt: { lte: new Date(asOf) }, createdAt: {
+      gte: new Date("2026-06-01T23:00:00Z"), lte: new Date(asOf),
+    } },
+    { OR: [
+      { createdAt: { lt: new Date(cursor.createdAt) } },
+      { createdAt: new Date(cursor.createdAt), id: { lt: ideaId } },
     ] },
   ]);
 });
@@ -125,6 +154,32 @@ test("pagination returns exactly ten items and a cursor for the last returned it
   assert.equal(first.nextCursor?.dueAt, record.dueAt.toISOString());
   findMany.mock.mockImplementation(async () => []);
   assert.deepEqual(await getIdeaPage({ ...dueRequest, cursor: first.nextCursor }), { ideas: [], nextCursor: null });
+});
+
+test("pagination fills the new-to-normal boundary without reusing the new-bolt cursor", async (t) => {
+  const { findMany } = await setup(t);
+  const newRows: IdeaSummary[] = [0, 1, 2].map((i) => ({
+    ...record, id: `${ideaId}${i}`, createdAt: new Date(`2026-11-19T0${3 - i}:00:00Z`),
+    dueAt: new Date("2026-11-19T00:00:00Z"), _count: { entries: 0 }, entries: [],
+  }));
+  const oldRows: IdeaSummary[] = Array.from({ length: 8 }, (_, i) => ({
+    ...record, id: `${ideaId}old${i}`, _count: { entries: 0 }, entries: [],
+  }));
+  findMany.mock.mockImplementationOnce(async () => newRows, 0);
+  findMany.mock.mockImplementationOnce(async () => oldRows, 1);
+  const first = await getIdeaPage(dueRequest);
+  assert.deepEqual(first.ideas.map((idea) => idea.id), [...newRows, ...oldRows.slice(0, 7)].map((idea) => idea.id));
+  assert.equal(first.nextCursor?.id, oldRows[6].id);
+  assert.equal(findMany.mock.calls[1].arguments[0].take, 8);
+
+  findMany.mock.mockImplementationOnce(async () => [], 2);
+  findMany.mock.mockImplementationOnce(async () => oldRows, 3);
+  await getIdeaPage({ ...dueRequest, cursor: {
+    id: newRows[2].id, createdAt: newRows[2].createdAt.toISOString(), dueAt: newRows[2].dueAt.toISOString(),
+  } });
+  const normalFilters = findMany.mock.calls[3].arguments[0].where?.AND;
+  assert.ok(Array.isArray(normalFilters));
+  assert.equal(normalFilters.length, 2, "Crossing from new bolts must start at the beginning of normal due bolts");
 });
 
 test("bolt layout renders the real due feed behind an inert, screen-reader-hidden preview", async (t) => {
@@ -221,7 +276,9 @@ test("contribution enables dismissal but does not silently change the due time",
   assert.equal("snoozeCount" in args.data, false);
 });
 
-test("new bolts are scheduled for the next London day", async (t) => {
+test("new bolts are immediately due", async (t) => {
+  const now = new Date("2026-06-01T23:30:00Z");
+  t.mock.timers.enable({ apis: ["Date"], now });
   const { create } = await setup(t);
   const data = new FormData();
   data.set("title", "A fresh idea");
@@ -229,12 +286,12 @@ test("new bolts are scheduled for the next London day", async (t) => {
   await assert.rejects(() => createIdea({}, data), /NEXT_REDIRECT/);
   const dueAt = create.mock.calls[0].arguments[0].data.dueAt;
   assert.ok(dueAt instanceof Date);
-  assert.equal(dueAt.toISOString(), londonDayAfter(new Date(), 1).toISOString());
+  assert.equal(dueAt.toISOString(), now.toISOString());
   assert.equal(create.mock.calls[0].arguments[0].data.pendingDismissal, true);
   assert.deepEqual(create.mock.calls[0].arguments[0].data.entries, { create: { content: "First entry", isTodo: false } });
 });
 
-test("a bolt can be created without a title, but not without an entry", async (t) => {
+test("a bolt can be created with an entry only but not with both fields empty", async (t) => {
   const { create } = await setup(t);
   const data = new FormData();
   data.set("content", "  Start typing  ");
@@ -242,11 +299,42 @@ test("a bolt can be created without a title, but not without an entry", async (t
   assert.equal(create.mock.calls[0].arguments[0].data.title, "");
   assert.deepEqual(create.mock.calls[0].arguments[0].data.entries, { create: { content: "Start typing", isTodo: false } });
   data.set("content", " ");
-  assert.match((await createIdea({}, data)).error!, /Write something/);
+  assert.match((await createIdea({}, data)).error!, /Add a title/);
+  data.set("title", " \n ");
+  data.set("content", " [] \n ");
+  assert.match((await createIdea({}, data)).error!, /Add a title/);
   data.set("content", "Entry");
   data.set("title", "a".repeat(201));
   assert.match((await createIdea({}, data)).error!, /200 characters/);
   assert.equal(create.mock.callCount(), 1);
+});
+
+test("title-only bolts save without creating an empty entry and keep the new-bolt schedule", async (t) => {
+  const now = new Date("2026-06-01T23:30:00Z");
+  t.mock.timers.enable({ apis: ["Date"], now });
+  const { create, revalidate } = await setup(t);
+  for (const content of [undefined, "", " \n ", " [] "]) {
+    const data = new FormData();
+    data.set("title", "  A thought for later  ");
+    if (content !== undefined) data.set("content", content);
+    await assert.rejects(() => createIdea({}, data), /NEXT_REDIRECT/);
+    assert.deepEqual(create.mock.calls.at(-1)!.arguments[0].data, {
+      title: "A thought for later", dueAt: now, pendingDismissal: true,
+    });
+  }
+  assert.deepEqual(revalidate.mock.calls.slice(0, 3).map((call) => call.arguments[0]), [
+    "/bolts/", "/bolts/search", `/bolts/ideas/${ideaId}`,
+  ]);
+  const data = new FormData();
+  data.set("title", "A valid title");
+  data.set("content", "a".repeat(20001));
+  assert.match((await createIdea({}, data)).error!, /20,000 characters/);
+  assert.equal(create.mock.callCount(), 4);
+  data.set("content", "");
+  const log = t.mock.method(console, "error", () => {});
+  create.mock.mockImplementation(async () => { throw new Error("test database unavailable"); });
+  assert.match((await createIdea({}, data)).error!, /could not be saved/);
+  assert.equal(log.mock.callCount(), 1);
 });
 
 test("adding, editing and removing a title does not change entries or scheduling", async (t) => {

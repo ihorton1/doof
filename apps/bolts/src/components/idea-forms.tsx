@@ -8,25 +8,31 @@ import { IdeaHeader } from "./idea-header";
 import { snoozeDays } from "../lib/idea-schedule";
 import { validateEntryImages } from "../lib/entry-images";
 import { parseEntryContent } from "../lib/entry-todos";
+import { initialEntryUrl } from "../lib/initial-entry-url";
+import { appPath } from "../lib/paths";
 
 export function NewIdeaForm() {
   const [title, setTitle] = useState("");
   return (
     <>
-      <IdeaHeader title={title} onTitleChange={setTitle} />
-      <NewEntryForm title={title} />
+      <IdeaHeader />
+      <NewEntryForm title={title} onTitleChange={setTitle} />
     </>
   );
 }
 
-export function NewEntryForm({ ideaId, title = "", pendingDismissal = false, archived = false }: {
-  ideaId?: string; title?: string; pendingDismissal?: boolean; archived?: boolean;
+export function NewEntryForm({ ideaId, title = "", onTitleChange, pendingDismissal = false, archived = false }: {
+  ideaId?: string; title?: string; onTitleChange?: (title: string) => void; pendingDismissal?: boolean; archived?: boolean;
 }) {
   const [content, setContent] = useState("");
   const [images, setImages] = useState<{ file: File; url: string }[]>([]);
   const imagesRef = useRef(images);
   const [imageError, setImageError] = useState("");
   const [failedImages, setFailedImages] = useState<string[]>([]);
+  const [titleLookup, setTitleLookup] = useState<{ url: string; message: string } | null>(null);
+  const titleEdited = useRef(false);
+  const suggestedTitle = useRef<string | null>(null);
+  const lookupRequest = useRef(0);
 
   useEffect(() => () => {
     for (const image of imagesRef.current) URL.revokeObjectURL(image.url);
@@ -61,9 +67,61 @@ export function NewEntryForm({ ideaId, title = "", pendingDismissal = false, arc
   );
   const [dismissState, dismissAction, dismissPending] = useActionState<SaveState, FormData>(dismissIdea.bind(null, ideaId ?? ""), {});
   const busy = pending || dismissPending;
+  const entryUrl = !ideaId ? initialEntryUrl(content) : null;
+
+  useEffect(() => {
+    if (!entryUrl || title || titleEdited.current || busy || !onTitleChange) return;
+    const controller = new AbortController();
+    const request = ++lookupRequest.current;
+    const timer = setTimeout(async () => {
+      setTitleLookup({ url: entryUrl, message: "Looking up link title..." });
+      try {
+        const response = await fetch(appPath("/api/link-title/"), {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: entryUrl }),
+          signal: controller.signal,
+        });
+        const data: unknown = await response.json();
+        if (controller.signal.aborted || request !== lookupRequest.current || titleEdited.current) return;
+        if (!response.ok) {
+          throw new Error(data && typeof data === "object" && "error" in data && typeof data.error === "string"
+            ? data.error : "The link title could not be looked up.");
+        }
+        if (!data || typeof data !== "object" || !("title" in data) || typeof data.title !== "string"
+          || !data.title.trim() || data.title.length > 200) {
+          throw new Error("The website returned an invalid title.");
+        }
+        suggestedTitle.current = entryUrl;
+        onTitleChange(data.title);
+        setTitleLookup(null);
+      } catch (error) {
+        if (controller.signal.aborted || request !== lookupRequest.current || titleEdited.current) return;
+        console.error("Bolts: link title suggestion failed", error instanceof Error ? error.name : "Unknown error");
+        setTitleLookup({
+          url: entryUrl,
+          message: `${error instanceof Error ? error.message : "The link title could not be looked up."} You can still save this bolt.`,
+        });
+      }
+    }, 400);
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [entryUrl, content, title, busy, onTitleChange]);
+
+  function changeContent(value: string) {
+    lookupRequest.current++;
+    setContent(value);
+    if (suggestedTitle.current && initialEntryUrl(value) !== suggestedTitle.current && !titleEdited.current) {
+      suggestedTitle.current = null;
+      onTitleChange?.("");
+    }
+  }
 
   return (
     <form action={action} className="idea-form entry-form"
+      onSubmit={() => { lookupRequest.current++; }}
       data-swipe-home-blocked={Boolean(content || images.length > 0 || (!ideaId && title) || busy)}
       onPaste={(event) => {
       const files = Array.from(event.clipboardData.files);
@@ -78,17 +136,32 @@ export function NewEntryForm({ ideaId, title = "", pendingDismissal = false, arc
       updateImages([...imagesRef.current, ...files.map((file) => ({ file, url: URL.createObjectURL(file) }))]);
       setImageError("");
     }}>
-      {!ideaId && <input type="hidden" name="title" value={title} />}
+      {!ideaId && (
+        <>
+          <label htmlFor="new-idea-title" className="visually-hidden">Title</label>
+          <input id="new-idea-title" name="title" placeholder="Title..."
+            value={title} onChange={(event) => {
+              titleEdited.current = true;
+              lookupRequest.current++;
+              setTitleLookup(null);
+              onTitleChange?.(event.target.value);
+            }} maxLength={200} disabled={busy}
+            aria-invalid={Boolean(state.error)} aria-describedby={state.error ? "entry-error" : undefined} />
+          {titleLookup && titleLookup.url === entryUrl && !busy && (
+            <p className="save-status" role="status">{titleLookup.message}</p>
+          )}
+        </>
+      )}
       <label htmlFor="entry-content" className={ideaId ? undefined : "visually-hidden"}>{ideaId ? "Add to this idea" : "Entry"}</label>
       <textarea
         id="entry-content"
         name="content"
         placeholder="A note, a link, something you learned..."
         value={content}
-        onChange={(event) => setContent(event.target.value)}
+        onChange={(event) => changeContent(event.target.value)}
         rows={3}
         autoFocus
-        required={images.length === 0}
+        required={images.length === 0 && (Boolean(ideaId) || !title.trim())}
         maxLength={20000}
         disabled={busy}
         aria-invalid={Boolean(state.error)}
@@ -113,7 +186,7 @@ export function NewEntryForm({ ideaId, title = "", pendingDismissal = false, arc
       {failedImages.length > 0 && <p role="alert" className="form-error">An image could not be displayed. Remove it and paste another image.</p>}
       {state.error && <p id="entry-error" role="alert" className="form-error">{state.error}</p>}
       {dismissState.error && <p role="alert" className="form-error">{dismissState.error}</p>}
-      <div className="form-footer entry-actions">
+      <div className={`form-footer entry-actions${ideaId ? "" : " new-idea-actions"}`}>
         {parseEntryContent(content).isTodo && <span className="todo-draft" role="status">To-do</span>}
         {ideaId && pendingDismissal && !archived && !content && images.length === 0 && (
           <button type="submit" formAction={dismissAction} formNoValidate className="button button-secondary done-for-now" disabled={busy}>
@@ -121,7 +194,7 @@ export function NewEntryForm({ ideaId, title = "", pendingDismissal = false, arc
           </button>
         )}
         <button type="submit" className="button button-primary" disabled={busy || failedImages.length > 0}>
-          {pending ? "Saving..." : "Add entry"}
+          {pending ? "Saving..." : ideaId ? "Add entry" : "Save"}
         </button>
       </div>
     </form>

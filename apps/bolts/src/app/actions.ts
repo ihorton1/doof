@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { Prisma } from "../generated/prisma/client";
-import { activeIdeaWhere, entryDraftSchema, ideaIdSchema, ideaTitleSchema, type SaveState } from "../lib/ideas";
+import { activeIdeaWhere, entryDraftSchema, ideaIdSchema, ideaTitleSchema, newIdeaDraftSchema, type SaveState } from "../lib/ideas";
 import { getPrisma } from "../lib/prisma";
 import { requireSession } from "../lib/require-session";
 import { appPath } from "../lib/paths";
@@ -74,7 +74,10 @@ async function saveEntry(
   const files = attachments.filter((attachment): attachment is File => attachment instanceof File);
   const imageError = validateEntryImages(files);
   if (imageError) return { error: imageError };
-  const input = entryDraftSchema.safeParse({ content: formData.get("content"), imageCount: files.length });
+  const draft = { content: formData.get("content") ?? "", imageCount: files.length };
+  const input = ideaId
+    ? entryDraftSchema.safeParse(draft)
+    : newIdeaDraftSchema.safeParse({ ...draft, title });
   if (!input.success) return { error: input.error.issues[0].message };
 
   try {
@@ -87,8 +90,9 @@ async function saveEntry(
       }
       images.push({ data, contentType, position });
     }
+    const content = parseEntryContent(input.data.content);
     const entries = { create: {
-      ...parseEntryContent(input.data.content),
+      ...content,
       ...(images.length > 0 ? { images: { create: images } } : {}),
     } };
     if (ideaId) {
@@ -98,7 +102,10 @@ async function saveEntry(
       });
     } else {
       const idea = await getPrisma().idea.create({
-        data: { title, dueAt: londonDayAfter(new Date(), 1), pendingDismissal: true, entries },
+        data: {
+          title, dueAt: new Date(), pendingDismissal: true,
+          ...(content.content || images.length > 0 ? { entries } : {}),
+        },
       });
       ideaId = idea.id;
     }
