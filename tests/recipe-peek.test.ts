@@ -141,8 +141,7 @@ test("peek retains the selected recipe image and opens the standard sentence edi
     skipInitialUrlPreview: true, action() {},
   }));
   assert.match(html, /name="imageUrl" value="https:\/\/example.com\/soup.jpg"/);
-  assert.match(html, /alt="Recipe image: Quick test soup"/);
-  assert.match(html, /Image selected/);
+  assert.match(html, /aria-label="Remove image"/);
   assert.match(html, /alt="Dish preview"/);
   assert.match(html, /aria-label="Ingredient: 200g carrots"/);
   assert.match(html, /aria-label="Ingredient: Salt, to taste"/);

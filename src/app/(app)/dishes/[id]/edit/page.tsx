@@ -34,6 +34,7 @@ export default async function EditDishPage({
       <h1 className="text-2xl font-bold">Edit dish</h1>
       <DishForm
         action={action}
+        dishId={dish.id}
         suggestions={suggestions}
         initial={{
           name: dish.name,

@@ -1,8 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { z } from "zod";
 import type { ImportedRecipe, RecipeImportResult } from "@/lib/recipe-import";
+import type { CheckDishDuplicates } from "@/lib/dish-duplicates";
 import {
   convertedIngredients,
   createIngredientDraft,
@@ -11,7 +12,6 @@ import {
   type IngredientFields,
 } from "@/lib/ingredient-conversion";
 import { IngredientSentence } from "./ingredient-sentence";
-import { RecipeImagePreview } from "./recipe-image-preview";
 import { AiRecipeInput } from "./ai-recipe-input";
 
 const resultSchema = z.object({
@@ -27,16 +27,24 @@ export function IngredientImporter({
   sourceUrl,
   autoPreview,
   currentImageUrl,
+  aiOpen,
+  onAiOpenChange,
+  renderImagePicker,
   initialRecipe,
   onReplace,
   onUseImage,
+  onCheckDuplicates,
 }: {
   sourceUrl: string;
   autoPreview: boolean;
   currentImageUrl: string | null;
+  aiOpen: boolean;
+  onAiOpenChange: (open: boolean) => void;
+  renderImagePicker?: (recipeName?: string) => ReactNode;
   initialRecipe?: ImportedRecipe;
   onReplace: (ingredients: IngredientFields[], details?: { name: string; notes?: string }) => void;
-  onUseImage: (imageUrl: string) => void;
+  onUseImage: (imageUrl: string | null) => void;
+  onCheckDuplicates: CheckDishDuplicates;
 }) {
   const [busy, setBusy] = useState(autoPreview);
   const [result, setResult] = useState<RecipeImportResult | null>(() =>
@@ -48,7 +56,6 @@ export function IngredientImporter({
   const [drafts, setDrafts] = useState<IngredientDraft[][]>(() =>
     initialRecipe ? [initialRecipe.ingredients.map(createIngredientDraft)] : [],
   );
-  const [aiOpen, setAiOpen] = useState(false);
   const [previewSource, setPreviewSource] = useState<"url" | "ai">("url");
   const [previewVersion, setPreviewVersion] = useState(0);
 
@@ -80,9 +87,13 @@ export function IngredientImporter({
         }
         const parsed = resultSchema.safeParse(data);
         if (!parsed.success) throw new Error("The import returned an invalid response. Please try again.");
+        if (!await onCheckDuplicates({ name: parsed.data.recipes[0].name, sourceUrl }, controller.signal)) return;
+        if (controller.signal.aborted) return;
         setResult(parsed.data);
         setDrafts(parsed.data.recipes.map((recipe) => recipe.ingredients.map(createIngredientDraft)));
         setSelected(0);
+        const imageUrl = parsed.data.recipes[0].imageUrl;
+        if (imageUrl) onUseImage(imageUrl);
       } catch (error) {
         if (!controller.signal.aborted) {
           setError(error instanceof Error ? error.message : "Could not import ingredients.");
@@ -93,7 +104,7 @@ export function IngredientImporter({
     }
     void preview();
     return () => controller.abort();
-  }, [autoPreview, sourceUrl]);
+  }, [autoPreview, sourceUrl, onUseImage, onCheckDuplicates]);
 
   const recipe = result?.recipes[selected];
   const recipeName = recipe?.name || "Untitled recipe";
@@ -119,7 +130,7 @@ export function IngredientImporter({
         aria-expanded={aiOpen}
         aria-controls="ai-recipe-input"
         onClick={() => {
-          setAiOpen((open) => !open);
+          onAiOpenChange(!aiOpen);
           clearPreview();
         }}
         className="absolute -top-12 right-0 min-h-10 px-3 rounded-lg border border-emerald-600 text-sm text-emerald-700 dark:text-emerald-400 disabled:opacity-60 disabled:cursor-not-allowed"
@@ -142,17 +153,25 @@ export function IngredientImporter({
       <p role="status" className="text-sm text-emerald-700 dark:text-emerald-400">
         {busy ? "Fetching recipe ingredients..." : message}
       </p>
+      {!recipe && renderImagePicker?.()}
       {result && recipe && (
         <div className="space-y-3">
           {result.warnings.map((warning) => (
             <p key={warning} className="text-sm text-amber-700 dark:text-amber-400">{warning}</p>
           ))}
+          {aiOpen && renderImagePicker?.(recipe.name)}
           {result.recipes.length > 1 ? (
             <label className="block text-sm font-medium">
               Recipe to import
               <select
                 value={selected}
-                onChange={(event) => setSelected(Number(event.target.value))}
+                onChange={(event) => {
+                  const index = Number(event.target.value);
+                  setSelected(index);
+                  const imageUrl = result.recipes[index].imageUrl;
+                  if (imageUrl) onUseImage(imageUrl);
+                  else if (recipe.imageUrl && currentImageUrl === recipe.imageUrl) onUseImage(null);
+                }}
                 className="block w-full mt-1 h-12 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900"
               >
                 {result.recipes.map((recipe, index) => (
@@ -163,17 +182,14 @@ export function IngredientImporter({
           ) : (
             <h3 className="font-medium">{recipeName}</h3>
           )}
-          {recipe.imageUrl ? (
-            <RecipeImagePreview
-              key={recipe.imageUrl}
-              imageUrl={recipe.imageUrl}
-              recipeName={recipeName}
-              selected={currentImageUrl === recipe.imageUrl}
-              onUse={onUseImage}
-            />
-          ) : previewSource === "url" ? (
-            <p className="text-sm text-slate-500">No image was found for this recipe.</p>
-          ) : null}
+          {!aiOpen && (
+            <>
+              {!recipe.imageUrl && previewSource === "url" && (
+                <p className="text-sm text-slate-500">No image was found for this recipe.</p>
+              )}
+              {renderImagePicker?.()}
+            </>
+          )}
           {recipeDetails?.notes !== undefined && (
             <div className="space-y-2">
               <h4 className="text-sm font-medium">Cooking instructions (Notes)</h4>

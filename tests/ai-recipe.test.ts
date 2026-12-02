@@ -118,9 +118,18 @@ test("enforces the complete response limit before parsing", () => {
   assert.throws(() => parseAiRecipe(json.padEnd(MAX_AI_RECIPE_LENGTH + 1, " ")), /100,000/);
 });
 
-test("stored prompt example is valid and describes the accepted fields", () => {
+test("stored prompt example imports clean ingredient fields and preserves preparation details in Notes", () => {
   const example = AI_RECIPE_PROMPT.slice(AI_RECIPE_PROMPT.indexOf("{"), AI_RECIPE_PROMPT.indexOf("}") + 1);
-  assert.ok(parseAiRecipe(example).notes);
+  const result = parseAiRecipe(example);
+  assert.deepEqual(convertedIngredients(result.ingredients.map(createIngredientDraft)), [
+    { name: "olive oil", quantity: "2", unit: "tablespoons" },
+    { name: "onions", quantity: "2", unit: "" },
+    { name: "tomatoes", quantity: "2", unit: "tins" },
+    { name: "salt", quantity: "", unit: "" },
+  ]);
+  assert.match(result.notes, /Finely chop the onions/);
+  assert.match(result.notes, /400 g tins of tomatoes/);
+  assert.match(result.notes, /salt to taste/);
   assert.match(AI_RECIPE_PROMPT, /Do not invent missing details/);
   assert.match(AI_RECIPE_PROMPT, /1-200 cooking steps/);
 });
