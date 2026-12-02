@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import { useFormStatus } from "react-dom";
 import { Trash2, Plus } from "lucide-react";
 import { ImagePicker } from "./image-picker";
@@ -9,6 +9,8 @@ import { IngredientImporter } from "./ingredient-importer";
 import { DishRatingOptions } from "@/components/dish-rating-control";
 import type { DishRating } from "@/lib/dish-ratings";
 import type { ImportedRecipe } from "@/lib/recipe-import";
+import { findDuplicateDishes, type CheckDishDuplicates, type DuplicateDish } from "@/lib/dish-duplicates";
+import { DuplicateDishDialog } from "./duplicate-dish-dialog";
 
 type Ingredient = {
   name: string;
@@ -35,12 +37,14 @@ export function DishForm({
   suggestions,
   skipInitialUrlPreview = false,
   initialRecipe,
+  dishId,
 }: {
   action: (formData: FormData) => void | Promise<void>;
   initial?: Initial;
   suggestions?: { names: string[]; units: string[]; tags: string[] };
   skipInitialUrlPreview?: boolean;
   initialRecipe?: ImportedRecipe;
+  dishId?: string;
 }) {
   const [name, setName] = useState(initial?.name ?? "");
   const [notes, setNotes] = useState(initial?.notes ?? "");
@@ -48,7 +52,15 @@ export function DishForm({
   const [sourceUrl, setSourceUrl] = useState(initial?.sourceUrl ?? "");
   const [autoPreviewUrl, setAutoPreviewUrl] = useState(false);
   const [urlImportVersion, setUrlImportVersion] = useState(0);
+  const [aiImportOpen, setAiImportOpen] = useState(false);
   const [imageUrl, setImageUrl] = useState<string | null>(initial?.imageUrl ?? null);
+  const [duplicateDishes, setDuplicateDishes] = useState<DuplicateDish[] | null>(null);
+  const duplicateDecision = useRef<((proceed: boolean) => void) | null>(null);
+  const acknowledgedDuplicates = useRef(new Map<string, Set<string>>());
+  const saveRequest = useRef<AbortController | null>(null);
+  const allowSubmit = useRef(false);
+  const [checkingDuplicates, setCheckingDuplicates] = useState(false);
+  const [saveError, setSaveError] = useState("");
   const [ingredients, setIngredients] = useState<Ingredient[]>(
     initial?.ingredients?.length
       ? initial.ingredients.map((i) => ({
@@ -60,11 +72,84 @@ export function DishForm({
       : [{ name: "", quantity: "", unit: "", notes: "" }],
   );
 
+  useEffect(() => () => {
+    saveRequest.current?.abort();
+    duplicateDecision.current?.(false);
+  }, []);
+
+  const checkForDuplicates = useCallback<CheckDishDuplicates>(async (query, signal) => {
+    const matches = await findDuplicateDishes({ ...query, excludeId: dishId }, signal);
+    if (signal?.aborted) return false;
+    const key = JSON.stringify([query.name?.trim().toLowerCase() ?? "", query.sourceUrl?.trim() ?? ""]);
+    const acknowledged = acknowledgedDuplicates.current.get(key) ?? new Set<string>();
+    const unreviewed = matches.filter(dish => !acknowledged.has(dish.id));
+    if (!unreviewed.length) return true;
+    if (duplicateDecision.current) {
+      throw new Error("Finish reviewing the current duplicate warning, then try again.");
+    }
+    const proceed = await new Promise<boolean>(resolve => {
+      const cancel = () => finish(false);
+      function finish(accepted: boolean) {
+        signal?.removeEventListener("abort", cancel);
+        duplicateDecision.current = null;
+        setDuplicateDishes(null);
+        resolve(accepted);
+      }
+      duplicateDecision.current = finish;
+      signal?.addEventListener("abort", cancel, { once: true });
+      setDuplicateDishes(unreviewed);
+    });
+    if (proceed) {
+      unreviewed.forEach(dish => acknowledged.add(dish.id));
+      acknowledgedDuplicates.current.set(key, acknowledged);
+    }
+    return proceed;
+  }, [dishId]);
+
+  async function submitDish(event: FormEvent<HTMLFormElement>) {
+    if (allowSubmit.current) return;
+    event.preventDefault();
+    if (saveRequest.current) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const query = {
+      name: String(data.get("name") ?? "").trim(),
+      sourceUrl: String(data.get("sourceUrl") ?? "").trim(),
+    };
+    const controller = new AbortController();
+    saveRequest.current = controller;
+    setCheckingDuplicates(true);
+    setSaveError("");
+    try {
+      if (!await checkForDuplicates(query, controller.signal) || controller.signal.aborted) return;
+      const current = new FormData(form);
+      if (String(current.get("name") ?? "").trim() !== query.name ||
+          String(current.get("sourceUrl") ?? "").trim() !== query.sourceUrl) {
+        setSaveError("The recipe title or link changed. Save again to check for duplicates.");
+        return;
+      }
+      if (!form.reportValidity()) return;
+      allowSubmit.current = true;
+      form.requestSubmit();
+      allowSubmit.current = false;
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        console.error("Could not check dish before saving", error);
+        setSaveError(error instanceof Error ? error.message : "Could not check for duplicate dishes. Please try again.");
+      }
+    } finally {
+      allowSubmit.current = false;
+      saveRequest.current = null;
+      setCheckingDuplicates(false);
+    }
+  }
+
   function addRow() {
     setIngredients((rows) => [...rows, { name: "", quantity: "", unit: "", notes: "" }]);
   }
   function previewUrl(value: string) {
     const url = value.trim();
+    setAiImportOpen(false);
     setSourceUrl(url);
     setAutoPreviewUrl(Boolean(url));
     setUrlImportVersion((version) => version + 1);
@@ -78,8 +163,20 @@ export function DishForm({
     );
   }
 
+  function renderImagePicker(recipeName?: string) {
+    return (
+      <div>
+        <span className="text-sm font-medium block mb-1">Image</span>
+        <ImagePicker value={imageUrl} onChange={setImageUrl} dishName={recipeName} />
+      </div>
+    );
+  }
+
+  const previewRecipe = urlImportVersion === 0 && sourceUrl === initial?.sourceUrl ? initialRecipe : undefined;
+  const imageInPreview = aiImportOpen || autoPreviewUrl || Boolean(previewRecipe);
+
   return (
-    <form action={action} className="space-y-5 relative">
+    <form action={action} onSubmit={submitDish} className="space-y-5 relative">
       <datalist id="ingredient-name-suggestions">
         {suggestions?.names.map((n) => (
           <option key={n} value={n} />
@@ -95,8 +192,14 @@ export function DishForm({
         sourceUrl={sourceUrl}
         autoPreview={autoPreviewUrl}
         currentImageUrl={imageUrl}
-        initialRecipe={urlImportVersion === 0 && sourceUrl === initial?.sourceUrl ? initialRecipe : undefined}
+        aiOpen={aiImportOpen}
+        onAiOpenChange={setAiImportOpen}
+        renderImagePicker={imageInPreview
+          ? (recipeName) => renderImagePicker(aiImportOpen ? recipeName ?? name : undefined)
+          : undefined}
+        initialRecipe={previewRecipe}
         onUseImage={setImageUrl}
+        onCheckDuplicates={checkForDuplicates}
         onReplace={(rows, details) => {
           setIngredients(rows.map(({ name, quantity, unit, notes }) => ({ name, quantity, unit, notes: notes ?? "" })));
           if (details) {
@@ -126,9 +229,7 @@ export function DishForm({
         />
       </Field>
 
-      <Field label="Image">
-        <ImagePicker value={imageUrl} onChange={setImageUrl} />
-      </Field>
+      {!imageInPreview && renderImagePicker()}
 
       <div className="grid grid-cols-2 gap-3">
         <Field label="Servings">
@@ -149,6 +250,7 @@ export function DishForm({
             placeholder="https://..."
             value={sourceUrl}
             onChange={(event) => {
+              setAiImportOpen(false);
               setSourceUrl(event.target.value);
               setAutoPreviewUrl(false);
             }}
@@ -262,21 +364,25 @@ export function DishForm({
       </div>
 
       <div className="sticky bottom-[var(--bottom-nav-height,0px)] z-20 flex gap-3 bg-slate-50/95 py-3 backdrop-blur dark:bg-slate-950/95">
-        <SaveButton />
+        <SaveButton checking={checkingDuplicates} />
       </div>
+      {saveError && <p role="alert" className="text-sm text-rose-600">{saveError}</p>}
+      {duplicateDishes && (
+        <DuplicateDishDialog dishes={duplicateDishes} onDecision={(proceed) => duplicateDecision.current?.(proceed)} />
+      )}
     </form>
   );
 }
 
-function SaveButton() {
+function SaveButton({ checking }: { checking: boolean }) {
   const { pending } = useFormStatus();
   return (
     <button
       type="submit"
-      disabled={pending}
+      disabled={pending || checking}
       className="w-full h-12 rounded-lg bg-emerald-600 text-white font-medium hover:bg-emerald-700 disabled:opacity-60 disabled:cursor-not-allowed"
     >
-      {pending ? "Saving…" : "Save dish"}
+      {checking ? "Checking..." : pending ? "Saving…" : "Save dish"}
     </button>
   );
 }

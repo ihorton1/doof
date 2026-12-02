@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { ImagePlus, X } from "lucide-react";
+import { normalizeImageUrl } from "@/lib/image-url";
 
 const MAX_DIM = 1200;
 const QUALITY = 0.85;
@@ -41,14 +42,44 @@ export function ImagePicker({
   value: imageUrl,
   onChange,
   name = "imageUrl",
+  dishName,
 }: {
   value: string | null;
   onChange: (value: string | null) => void;
   name?: string;
+  dishName?: string;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
+  const [imageLink, setImageLink] = useState("");
+  const [linkError, setLinkError] = useState<string | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const linkInput = useRef<HTMLInputElement>(null);
+  const titleId = useId();
+  const searchUrl = dishName?.trim()
+    ? `https://www.google.com/search?tbm=isch&q=${encodeURIComponent(dishName.trim())}`
+    : undefined;
+
+  function openImageLink() {
+    setLinkError(null);
+    dialog.current?.showModal();
+    linkInput.current?.focus();
+    if (searchUrl) window.open(searchUrl, "_blank", "noopener,noreferrer");
+  }
+
+  function applyImageLink() {
+    const url = normalizeImageUrl(imageLink);
+    if (!url) {
+      setLinkError("Paste a public HTTP or HTTPS image link, not a search-results or recipe-page link.");
+      return;
+    }
+    onChange(url);
+    setImageLink("");
+    setLinkError(null);
+    setError(null);
+    dialog.current?.close();
+  }
 
   const handleFile = useCallback(async (file: File) => {
     setError(null);
@@ -74,6 +105,11 @@ export function ImagePicker({
       if (!items) return;
       for (const item of items) {
         if (item.type.startsWith("image/")) {
+          if (dialog.current?.open) {
+            e.preventDefault();
+            setLinkError("Paste an image address here, or cancel to paste the image itself.");
+            return;
+          }
           const file = item.getAsFile();
           if (file) {
             e.preventDefault();
@@ -95,7 +131,7 @@ export function ImagePicker({
   }
 
   return (
-    <div>
+    <div className="space-y-3">
       <input type="hidden" name={name} value={imageUrl ?? ""} />
       {imageUrl ? (
         <div className="relative">
@@ -155,7 +191,73 @@ export function ImagePicker({
           />
         </label>
       )}
-      {error && <p className="text-xs text-rose-600 mt-1">{error}</p>}
+      <button
+        type="button"
+        onClick={openImageLink}
+        disabled={busy}
+        aria-haspopup="dialog"
+        className="min-h-12 px-3 rounded-lg border border-emerald-600 text-sm text-emerald-700 dark:text-emerald-400 disabled:opacity-60 disabled:cursor-not-allowed"
+      >
+        {dishName !== undefined ? "Find image" : "Use image link"}
+      </button>
+      <dialog
+        ref={dialog}
+        aria-labelledby={titleId}
+        onKeyDown={(event) => {
+          if (event.key === "Escape") {
+            event.preventDefault();
+            dialog.current?.close();
+          }
+        }}
+        className="m-auto max-h-[90dvh] w-[calc(100%-2rem)] max-w-md space-y-4 overflow-y-auto rounded-2xl border border-slate-200 bg-white p-4 text-slate-900 shadow-xl backdrop:bg-black/50 dark:border-slate-700 dark:bg-slate-900 dark:text-slate-100"
+      >
+        <h2 id={titleId} className="text-xl font-bold">Use image link</h2>
+        {searchUrl && (
+          <p className="text-sm text-slate-500 dark:text-slate-400">
+            Copy an image address, then return here.{" "}
+            <a href={searchUrl} target="_blank" rel="noopener noreferrer" className="text-emerald-700 dark:text-emerald-400 underline">
+              If the search tab did not open, open Google Images.
+            </a>
+          </p>
+        )}
+        <label className="block text-sm font-medium">
+          Image link
+          <input
+            ref={linkInput}
+            type="text"
+            inputMode="url"
+            placeholder="Paste an image link"
+            value={imageLink}
+            maxLength={4000}
+            onChange={(event) => {
+              setImageLink(event.target.value);
+              setLinkError(null);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Enter") {
+                event.preventDefault();
+                if (!busy && imageLink.trim()) applyImageLink();
+              }
+            }}
+            className="mt-1 w-full min-w-0 h-12 px-3 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          />
+        </label>
+        {linkError && <p role="alert" className="text-sm text-rose-600">{linkError}</p>}
+        <div className="flex justify-end gap-2">
+          <button type="button" onClick={() => dialog.current?.close()} className="min-h-11 px-4 rounded-lg text-sm hover:bg-slate-100 dark:hover:bg-slate-800">
+            Cancel
+          </button>
+          <button
+            type="button"
+            onClick={applyImageLink}
+            disabled={busy || !imageLink.trim()}
+            className="min-h-11 px-4 rounded-lg bg-emerald-600 text-sm font-medium text-white hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            Okay
+          </button>
+        </div>
+      </dialog>
+      {error && <p role="alert" className="text-xs text-rose-600 mt-1">{error}</p>}
     </div>
   );
 }

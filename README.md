@@ -567,17 +567,32 @@ At least one named ingredient is required to apply an import.
 **Use recipe** applies the JSON recipe title and replaces the ingredient rows.
 If the JSON has no usable title, **Replace ingredients** leaves the dish name
 unchanged; the preview uses "Untitled recipe" only as a display label.
-URL imports leave Notes and the other dish fields unchanged. Nothing is persisted
-until **Save dish**. Discarding the preview or a failed import leaves existing
-fields untouched.
+URL imports leave Notes and the other dish fields unchanged, except for the
+automatically selected image described below. Nothing is persisted until
+**Save dish**. Discarding the preview leaves the title and ingredients untouched;
+any selected image remains until removed or replaced. Failed imports leave
+existing fields untouched.
 Changing the Source URL clears its preview and cancels any pending client request.
 
-When the selected recipe includes an image, the preview also shows it with a
-separate **Use image** button. This explicitly replaces the current form's image
-without changing ingredients; applying the recipe never changes the image.
-The button turns green and reads **Image selected** while that image is selected,
-instead of showing a selection banner. Replacing or removing the form's image
-updates the button state.
+URL imports check the imported title and source link against saved dishes before
+applying the preview. **Save dish** also checks for duplicates, including AI and
+manually entered recipes. Titles match without case or surrounding-whitespace
+differences; source links match exactly after trimming. Editing excludes the
+current dish. A **Possible duplicate recipe** dialog shows thumbnail-and-title
+links to matching dishes, with a placeholder for missing or unavailable photos.
+The links open in new tabs so your unsaved recipe stays open. Choose **Continue anyway** to
+proceed. Escape dismisses the warning without importing or saving.
+Approving a warning covers those matches for the unchanged title and link in
+the current form; new matches or changed details are checked again. Lookup
+failures are shown explicitly and do not silently allow an import or save.
+This is a warning, not a uniqueness constraint.
+
+When a URL import includes an image, it is selected automatically and shown at
+the top of the preview. Use its top-right **X** to remove it; the same space then
+offers the uploader for pasting, dropping or choosing a replacement image.
+Applying the recipe does not reselect a removed
+image. Choosing a different recipe on a multi-recipe page selects that recipe's
+image, or clears the previous recipe's image if the new one has none.
 Neither is persisted until **Save dish**. Image metadata supports URL strings,
 arrays and `ImageObject` values (`contentUrl` or `url`), including relative URLs
 resolved against the final recipe page URL after redirects. Missing, invalid
@@ -609,6 +624,31 @@ one `Recipe` object with a `name`, `recipeIngredient` array of ingredient string
 and `recipeInstructions` array of cooking-step strings. A surrounding JSON code
 fence is accepted. Pasted responses are validated locally in the browser; Doof
 does not contact an AI service or fetch any links from the response.
+
+The prompt asks for quantity-first ingredient lines with a unit only when one
+was supplied, followed by a concise ingredient name. Preparation notes, package
+sizes and alternative measurements are preserved in the relevant cooking steps
+to avoid confusing the ingredient splitter. These become dish Notes, not
+ingredient-specific notes; the importer does not automatically extract those.
+This is best-effort guidance for the chatbot, so review the suggested fields.
+
+In AI mode, **Find image** below the uploader opens a dialog and Google Images
+for the current recipe name in a new tab. Outside AI mode, **Use image link**
+opens just the dialog without an image search.
+Copy an image address from the results, return to the dialog, paste it into
+**Image link**, and choose **Okay** (or press Enter) to select it. **Cancel** or
+Escape closes the dialog without changing the selected photo. If the browser
+blocks the search tab, the dialog includes a link to open it manually. Use the actual image
+address, not a Google results or recipe-page URL. You can also copy and paste an
+image itself, or keep using the photo uploader; no download to Photos is needed.
+Only use images you have permission to use. Linked images are stored as URLs,
+not downloaded, and may stop working if the source changes or blocks linking.
+The photo is only persisted when you choose **Save dish**.
+While **Import from AI** is open, these image controls appear at the top of
+the recipe preview, followed by the recipe title, cooking instructions and ingredient preparation.
+Image search uses the pasted recipe's name immediately, without requiring
+**Use recipe** first. Closing AI import preserves the selected image.
+Manual entry and URL imports do not offer image search.
 
 The preview shows the name and numbered cooking instructions, alongside the
 same ingredient word-selection workflow used for URL imports. **Use recipe**
