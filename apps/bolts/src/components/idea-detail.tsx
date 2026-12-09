@@ -1,17 +1,18 @@
 import React from "react";
 import type { IdeaDetail as IdeaDetailData } from "../lib/ideas";
-import { ArchiveIdeaForm, DeleteIdeaForm, NewEntryForm, ReactivateIdeaForm } from "./idea-forms";
+import { ArchiveIdeaForm, DeleteIdeaForm, IdeaLabelsForm, NewEntryForm, ReactivateIdeaForm } from "./idea-forms";
 import { IdeaHeader } from "./idea-header";
 import { IdeaViews } from "./idea-views";
 import { EntryCard } from "./entry-card";
 import { BoltShell } from "./bolt-shell";
 
-export function IdeaDetail({ idea }: { idea: IdeaDetailData }) {
+export function IdeaDetail({ idea, labelSuggestions = [] }: { idea: IdeaDetailData; labelSuggestions?: string[] }) {
   return (
     <BoltShell>
       <IdeaHeader ideaId={idea.id} title={idea.title}>
         {!idea.archivedAt && <ArchiveIdeaForm idea={idea} />}
       </IdeaHeader>
+      <IdeaLabelsForm ideaId={idea.id} labels={idea.labels} suggestions={labelSuggestions} />
       {idea.archivedAt && (
         <div className="archived-idea">
           <span className="archive-badge">Archived</span>

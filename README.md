@@ -52,6 +52,17 @@ The new-bolt form shows an optional title and entry editor. Provide a title,
 an entry, or both (an image-only entry also works), then choose the centered **Save** button.
 Existing bolts offer **Edit title** in the top-right three-dot menu, including
 untitled bolts. Clearing a title leaves the bolt untitled.
+Bolts can also have optional labels, shown below the title and above their
+entries, and on due-feed and search-result cards. Add them when creating a bolt,
+or use **Add labels** / **Edit labels** on a saved bolt, including archived bolts.
+Labels appear as small chips inside one input box; use a chip's **x** to remove it.
+Type to search existing labels live (including labels on archived bolts), or
+create a label with Enter or comma. Arrow keys and Enter also select suggestions.
+Labels are committed on leaving the input, and unfinished input is retained when
+saving. Save the bolt or label editor to apply changes. Labels accept text or
+emoji (up to 80 characters per label); blank
+labels are ignored and duplicates are saved once. Existing single labels are
+preserved. Labelling never changes resurfacing.
 Nothing is saved until **Save** is used; **Due bolts** returns to the feed
 without creating an idea. Saving creates the bolt and, if provided, its first entry together and
 opens `/bolts/ideas/<id>/`. Untitled feed cards are labelled **Untitled bolt**.
@@ -79,7 +90,7 @@ The gesture ignores controls, open menus, vertical scrolling and multi-touch.
 Ordinary taps do not start or reset the swipe animation, so links and controls
 retain their normal single-tap behavior.
 It is disabled while editing or while text, images or an optional
-new-bolt title are unsaved. **Due bolts** sits on the left of the rounded panel's
+new-bolt title or labels are unsaved. **Due bolts** sits on the left of the rounded panel's
 header, with the logo centered and the three-dot menu on the right, and remains
 available for normal navigation. The home logo is also centered, and the home panel
 has no outline border. Bolt and home panels share the same top position
@@ -157,6 +168,10 @@ bottom of the viewport over the feed, above the device's safe area, with space t
 scroll the last card clear. **Search bolts** opens `/bolts/search/`, with case-insensitive literal matching
 against titles and all entries, including older entries and snoozed or archived bolts.
 Search results are also paged in batches of 10; deleted bolts are excluded.
+Below the search box, labels from non-deleted bolts appear as clickable filters,
+including labels used only on archived bolts. Select a label to browse its bolts,
+optionally narrow them with search text, or use **Clear label filter** to return
+to searching across labels. Labels match exactly, including case.
 **Archive** stops automatic resurfacing without deleting the bolt or its entries.
 Archived bolts remain searchable and readable, can still receive new entries, and are labelled
 **Archived**. **Reactivate** on the bolt's detail page returns it to the due feed

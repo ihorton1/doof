@@ -6,8 +6,10 @@ import { DomUtils, parseDocument } from "htmlparser2";
 import { EntryText } from "../apps/bolts/src/components/entry-text";
 import { IdeaList } from "../apps/bolts/src/components/idea-list";
 import { IdeaDetail } from "../apps/bolts/src/components/idea-detail";
-import NewIdeaPage from "../apps/bolts/src/app/ideas/new/page";
-import { entrySchema, ideaTitleSchema, type IdeaSummary } from "../apps/bolts/src/lib/ideas";
+import { NewIdeaForm } from "../apps/bolts/src/components/idea-forms";
+import { BoltShell } from "../apps/bolts/src/components/bolt-shell";
+import { LabelPicker } from "../apps/bolts/src/components/label-picker";
+import { entrySchema, getLabelOptions, ideaTitleSchema, type IdeaSummary } from "../apps/bolts/src/lib/ideas";
 import manifest from "../apps/bolts/src/app/manifest";
 import Icon from "../apps/bolts/src/app/icon";
 import AppleIcon from "../apps/bolts/src/app/apple-icon";
@@ -15,7 +17,7 @@ import { ThemeForm } from "../apps/bolts/src/app/settings/theme-form";
 import { getTheme, themeSchema } from "../apps/bolts/src/lib/theme";
 
 const ideaId = "cmivnlm9w0000356l5ih14d7z";
-const schedule = { dueAt: new Date("2026-11-18T00:00:00Z"), createdAt: new Date("2026-11-17T00:00:00Z"), snoozeCount: 0, archivedAt: null };
+const schedule = { labels: [], dueAt: new Date("2026-11-18T00:00:00Z"), createdAt: new Date("2026-11-17T00:00:00Z"), snoozeCount: 0, archivedAt: null };
 function feed(ideas: IdeaSummary[]) {
   return {
     page: { ideas, nextCursor: null },
@@ -162,7 +164,7 @@ test("feed ideas without entries do not invent preview text or an entry date", (
 test("saved bolts offer Edit title with a decorative pencil icon, including untitled bolts", () => {
   for (const title of ["", "A bolt"]) {
     const document = parseDocument(renderToStaticMarkup(createElement(IdeaDetail, {
-      idea: { id: ideaId, title, pendingDismissal: false, archivedAt: null, entries: [] },
+      idea: { id: ideaId, title, labels: [], pendingDismissal: false, archivedAt: null, entries: [] },
     })));
     const button = DomUtils.findOne((node) => node.name === "button" && DomUtils.textContent(node).trim() === "Edit title", document.children);
     assert.ok(button);
@@ -174,7 +176,7 @@ test("saved bolts offer Edit title with a decorative pencil icon, including unti
 });
 
 test("New bolt shows a title input and focused entry editor without a title menu", () => {
-  const html = renderToStaticMarkup(createElement(NewIdeaPage));
+  const html = renderToStaticMarkup(createElement(BoltShell, null, createElement(NewIdeaForm)));
   assert.match(html, /class="detail-sheet"/);
   assert.match(html, /<h1 class="visually-hidden">New bolt<\/h1>/);
   assert.doesNotMatch(html, /aria-label="Bolt options"|Add title/);
@@ -186,6 +188,17 @@ test("New bolt shows a title input and focused entry editor without a title menu
   assert.equal(title.attribs.placeholder, "Title...");
   assert.notEqual(title.attribs.class, "idea-title-input");
   assert.equal(title.attribs.maxLength ?? title.attribs.maxlength, "200");
+  const labelInput = DomUtils.findOne((node) => node.name === "input" && node.attribs.name === "labels", document.children);
+  const editor = DomUtils.findOne((node) => node.name === "textarea", document.children);
+  assert.ok(labelInput && editor);
+  assert.equal(labelInput.attribs.required, undefined);
+  assert.equal(labelInput.attribs.pattern, undefined, "Emoji-only labels must not be restricted");
+  const fields = DomUtils.findOne((node) => node.name === "fieldset", document.children)!;
+  assert.equal(fields.prev, title, "Labels belong below the title");
+  assert.equal(editor.prev?.prev, fields, "Labels belong above the first entry");
+  assert.equal(labelInput.attribs.role, "combobox");
+  assert.equal(labelInput.attribs["aria-autocomplete"], "list");
+  assert.doesNotMatch(DomUtils.textContent(fields), /Add another label|Remove/);
   const titleLabel = DomUtils.findOne((node) => node.name === "label" && node.attribs.for === title.attribs.id, document.children);
   assert.equal(titleLabel?.attribs.class, "visually-hidden");
   assert.match(html, /name="content"/);
@@ -216,6 +229,7 @@ test("idea detail renders the title, dated entries, line breaks and entry form",
       id: ideaId,
       pendingDismissal: false,
       archivedAt: null,
+      labels: [],
       title: "Make a list of inspiring people",
       entries: [{
         id: "entry-1",
@@ -285,7 +299,7 @@ test("appearance has exactly two validated choices and reflects the stored theme
 
 test("empty idea detail provides a first-entry prompt", () => {
   const html = renderToStaticMarkup(createElement(IdeaDetail, {
-    idea: { id: ideaId, title: "Something new", entries: [], pendingDismissal: false, archivedAt: null },
+    idea: { id: ideaId, title: "Something new", labels: [], entries: [], pendingDismissal: false, archivedAt: null },
   }));
   assert.match(html, /A place to build on this thought/);
   assert.match(html, /Add to this idea/);
@@ -297,6 +311,7 @@ test("idea titles and entry text are rendered as text, not markup", () => {
       id: ideaId,
       pendingDismissal: false,
       archivedAt: null,
+      labels: [],
       title: "<script>alert(1)</script>",
       entries: [{ id: "1", content: "<img onerror=alert(1)>", linkedIdeaId: null, isTodo: false, completedAt: null, createdAt: new Date(), images: [] }],
     },
@@ -304,6 +319,66 @@ test("idea titles and entry text are rendered as text, not markup", () => {
   assert.match(html, /&lt;script&gt;/);
   assert.match(html, /&lt;img/);
   assert.doesNotMatch(html, /<img onerror/);
+});
+
+test("saved and archived bolts show all their labels between the title and entries", () => {
+  const labels = ["\u{1f4da}", "Books, essays"];
+  for (const archivedAt of [null, new Date("2026-12-01T00:00:00Z")]) {
+    const document = parseDocument(renderToStaticMarkup(createElement(IdeaDetail, {
+      idea: { id: ideaId, title: "A book", labels, archivedAt, pendingDismissal: false, entries: [] },
+    })));
+    const header = DomUtils.findOne((node) => node.name === "header", document.children)!;
+    const labelArea = header.nextSibling;
+    assert.ok(labelArea && "children" in labelArea);
+    const links = DomUtils.findAll((node) => node.name === "a", labelArea.children);
+    assert.deepEqual(links.map((link) => DomUtils.textContent(link)), labels);
+    assert.deepEqual(links.map((link) => link.attribs.href), labels.map((label) => `/search?${new URLSearchParams({ label })}`));
+    assert.match(DomUtils.textContent(labelArea), /Edit labels/);
+  }
+});
+
+test("due-feed cards show every label as its own clickable filter without nesting links", () => {
+  const labels = ["\u{1f4da}", "Recommended"];
+  const document = parseDocument(renderToStaticMarkup(createElement(IdeaList, feed([
+    { ...schedule, id: ideaId, title: "A book", labels, _count: { entries: 0 }, entries: [] },
+  ]))));
+  const card = DomUtils.findOne((node) => node.name === "article" && node.attribs.class === "idea-card", document.children)!;
+  const chips = DomUtils.findAll((node) => node.name === "a" && node.attribs.class?.includes("label-chip"), card.children);
+  assert.deepEqual(chips.map((link) => DomUtils.textContent(link)), labels);
+  for (const [index, chip] of chips.entries()) {
+    assert.equal(chip.attribs.href, `/search?${new URLSearchParams({ label: labels[index] })}`);
+    assert.equal(chip.parent?.parent, card);
+    assert.equal(DomUtils.findAll((node) => node.name === "a", chip.children).length, 0);
+  }
+});
+
+test("the label picker groups removable chips and an autocomplete input in one box", () => {
+  const labels = ["\u{1f4da}", "Recommended"];
+  const html = renderToStaticMarkup(createElement(LabelPicker, {
+    labels, suggestions: ["\u{1f4da}", "Recommended", "Reading"], onChange() {},
+  }));
+  const document = parseDocument(html);
+  const box = DomUtils.findOne((node) => node.attribs.class === "label-input-box", document.children)!;
+  assert.ok(box);
+  const input = DomUtils.findOne((node) => node.name === "input", box.children)!;
+  assert.equal(input.attribs.role, "combobox");
+  assert.equal(input.attribs.name, "labels", "Uncommitted input must also be submitted");
+  const hidden = DomUtils.findAll((node) => node.name === "input" && node.attribs.type === "hidden", document.children);
+  assert.deepEqual(hidden.map((node) => node.attribs.value), labels);
+  const remove = DomUtils.findAll((node) => node.name === "button", box.children);
+  assert.deepEqual(remove.map((node) => node.attribs["aria-label"]), labels.map((label) => `Remove ${label}`));
+  assert.ok(remove.every((node) => DomUtils.textContent(node) === "\u00d7"));
+  assert.doesNotMatch(html, /Add another label|>Remove</);
+});
+
+test("live label matching preserves case and emoji, excludes assigned labels, and offers creation", () => {
+  assert.deepEqual(getLabelOptions("  READ ", ["Read later", "Reading", "Books"], ["Reading"]), [
+    { value: "Read later", create: false }, { value: "READ", create: true },
+  ]);
+  assert.deepEqual(getLabelOptions("\u{1f4da}", ["\u{1f4da}"], []), [{ value: "\u{1f4da}", create: false }]);
+  assert.deepEqual(getLabelOptions("\u{1f4da}", ["\u{1f4da}"], ["\u{1f4da}"]), []);
+  assert.deepEqual(getLabelOptions(" ", ["Reading"], []), []);
+  assert.deepEqual(getLabelOptions("Books, essays", [], []), [{ value: "Books, essays", create: true }]);
 });
 
 test("idea validation trims titles and enforces exact size limits", () => {

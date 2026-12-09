@@ -4,7 +4,7 @@ import { after, test } from "node:test";
 import { config } from "dotenv";
 import { getPrisma } from "../apps/bolts/src/lib/prisma";
 import { activeIdeaWhere, ideaFeedSelect } from "../apps/bolts/src/lib/ideas";
-import { getIdeaPage, type IdeaPageRequest } from "../apps/bolts/src/lib/idea-feed";
+import { getIdeaLabels, getIdeaPage, type IdeaPageRequest } from "../apps/bolts/src/lib/idea-feed";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { parseEntryContent } from "../apps/bolts/src/lib/entry-todos";
@@ -12,6 +12,60 @@ import { moveEntryToBolt } from "../apps/bolts/src/lib/entry-breakout";
 
 config({ path: path.resolve(import.meta.dirname, "../apps/bolts/.env"), quiet: true });
 after(() => getPrisma().$disconnect());
+
+test("emoji labels persist and browse archived bolts while excluding deleted and differently labelled bolts", async () => {
+  const prisma = getPrisma();
+  const databases = await prisma.$queryRaw<{ name: string }[]>`SELECT current_database() AS name`;
+  assert.equal(databases[0].name, "bolts_dev", "Refusing to write test data outside bolts_dev");
+  const title = `Labels integration ${randomUUID()}`;
+  const label = `\u{1f4da} ${randomUUID()}`;
+  const secondLabel = `Recommended ${randomUUID()}`;
+  const deletedLabel = `Deleted ${randomUUID()}`;
+  try {
+    for (const data of [
+      { labels: [label, secondLabel], archivedAt: null },
+      { labels: [secondLabel, label], archivedAt: new Date() },
+      { labels: [label], deletedAt: new Date() },
+      { labels: [deletedLabel], deletedAt: new Date() },
+      { labels: [] },
+    ]) {
+      await prisma.idea.create({ data: { title, dueAt: new Date("2100-01-01T00:00:00Z"), ...data } });
+    }
+    const labels = await getIdeaLabels();
+    assert.equal(labels.filter((value) => value === label).length, 1);
+    assert.equal(labels.filter((value) => value === secondLabel).length, 1);
+    assert.equal(labels.includes(deletedLabel), false);
+    assert.equal(labels.includes(""), false);
+    const page = await getIdeaPage({ kind: "search", query: "", label, cursor: null });
+    assert.equal(page.ideas.length, 2);
+    assert.ok(page.ideas.some((idea) => idea.archivedAt !== null));
+    assert.equal((await getIdeaPage({ kind: "search", query: "", label: secondLabel, cursor: null })).ideas.length, 2);
+    const archived = page.ideas.find((idea) => idea.archivedAt !== null)!;
+    const saved = await prisma.idea.update({ where: { id: archived.id }, data: { labels: [secondLabel] } });
+    assert.deepEqual(saved.labels, [secondLabel]);
+    assert.equal(saved.archivedAt?.toISOString(), archived.archivedAt?.toISOString());
+    assert.equal(saved.dueAt.toISOString(), archived.dueAt.toISOString());
+    assert.equal((await getIdeaPage({ kind: "search", query: title, label, cursor: null })).ideas.length, 1);
+  } finally {
+    await prisma.idea.deleteMany({ where: { title } });
+  }
+});
+
+test("multiple-label migration preserves existing emoji, punctuation and empty labels", async () => {
+  const prisma = getPrisma();
+  const databases = await prisma.$queryRaw<{ name: string }[]>`SELECT current_database() AS name`;
+  assert.equal(databases[0].name, "bolts_dev", "Refusing to write test data outside bolts_dev");
+  const sql = await readFile(path.join(import.meta.dirname, "..", "apps", "bolts", "prisma", "migrations", "20261209121500_multiple_bolt_labels", "migration.sql"), "utf8");
+  await prisma.$transaction(async (tx) => {
+    await tx.$executeRawUnsafe('CREATE TEMP TABLE "Idea" ("id" TEXT, "label" VARCHAR(80) NOT NULL DEFAULT \'\') ON COMMIT DROP');
+    await tx.$executeRaw`INSERT INTO "Idea" ("id", "label") VALUES ('emoji', ${"\u{1f4da}"}), ('punctuation', 'Books, essays'), ('empty', '')`;
+    await tx.$executeRawUnsafe(sql);
+    const rows = await tx.$queryRaw<{ id: string; labels: string[] }[]>`SELECT "id", "labels" FROM "Idea" ORDER BY "id"`;
+    assert.deepEqual(rows, [
+      { id: "emoji", labels: ["\u{1f4da}"] }, { id: "empty", labels: [] }, { id: "punctuation", labels: ["Books, essays"] },
+    ]);
+  });
+});
 
 test("breakout content migration restores automatic labels but preserves edited and ambiguous links", async () => {
   const prisma = getPrisma();

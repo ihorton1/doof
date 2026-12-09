@@ -81,7 +81,7 @@ test("Markdown uses valid block containers in entries, to-dos and feed previews"
   const html = renderToStaticMarkup(createElement(IdeaList, {
     page: { ideas: [{
       id: "bolt-id", title: "Markdown", dueAt: new Date(), createdAt: new Date(), snoozeCount: 0,
-      archivedAt: null, _count: { entries: 1 }, entries: [saved],
+      archivedAt: null, labels: [], _count: { entries: 1 }, entries: [saved],
     }], nextCursor: null },
     request: { kind: "due", asOf: new Date().toISOString(), cursor: null },
   }));

@@ -22,7 +22,7 @@ const imageId = "cmivnlm9w0001356l5ih14d7z";
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=", "base64");
 const record = {
   id: ideaId, title: "An illustrated thought", createdAt: new Date("2026-01-01T00:00:00Z"),
-  updatedAt: new Date("2026-01-01T00:00:00Z"), deletedAt: null, archivedAt: null,
+  updatedAt: new Date("2026-01-01T00:00:00Z"), deletedAt: null, archivedAt: null, labels: [],
   dueAt: new Date("2026-01-01T00:00:00Z"), snoozeCount: 0, pendingDismissal: true,
 };
 

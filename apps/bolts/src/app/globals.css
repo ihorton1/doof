@@ -256,6 +256,25 @@ h1 {
 .feed-status { margin-top: 1rem; }
 .search-intro { color: var(--muted); font-size: 0.875rem; line-height: 1.5; }
 .search-form { margin: 1.5rem 0; }
+.label-list { display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 1.5rem; }
+.label-chip { max-width: 100%; overflow-wrap: anywhere; }
+.label-chip[aria-current="true"] { background: var(--primary); color: var(--primary-text); outline: 2px solid var(--focus); outline-offset: 2px; }
+.bolt-label { margin-bottom: 1.5rem; }
+div.bolt-label { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem; }
+.bolt-label-list { display: flex; flex-wrap: wrap; gap: 0.5rem; }
+.idea-card .label-chip { position: relative; z-index: 1; }
+.label-picker { display: grid; min-width: 0; gap: 0.5rem; padding: 0; margin: 0; border: 0; }
+.label-autocomplete { position: relative; min-width: 0; }
+.label-input-box { display: flex; flex-wrap: wrap; align-items: center; gap: 0.375rem; min-height: 3rem; padding: 0.375rem; border: 1px solid var(--border); border-radius: 0.75rem; background: var(--surface); }
+.label-input-box:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+.idea-form .label-input-box input { flex: 1; width: auto; min-width: min(10rem, 100%); min-height: 2rem; padding: 0.25rem; border: 0; border-radius: 0; outline: none; background: transparent; }
+.label-token { display: inline-flex; align-items: center; gap: 0.375rem; max-width: 100%; padding: 0.125rem 0.25rem 0.125rem 0.625rem; border-radius: 0.375rem; background: var(--subtle-surface); font-size: 0.8125rem; overflow-wrap: anywhere; }
+.label-token button { display: inline-flex; flex-shrink: 0; align-items: center; justify-content: center; min-width: 2rem; min-height: 2rem; padding: 0; border: 0; border-radius: 0.25rem; background: transparent; color: var(--text); font-size: 1.125rem; cursor: pointer; }
+.label-token button:hover { background: var(--primary); }
+.label-suggestions { position: absolute; inset-inline: 0; z-index: 30; max-height: 14rem; overflow-y: auto; margin-top: 0.25rem; padding: 0.25rem; border: 1px solid var(--border); border-radius: 0.75rem; background: var(--surface); box-shadow: var(--shadow); }
+.label-suggestion { display: block; width: 100%; min-height: 2.75rem; padding: 0.625rem; border: 0; border-radius: 0.5rem; background: transparent; color: var(--text); text-align: left; font-size: 0.875rem; overflow-wrap: anywhere; cursor: pointer; }
+.label-suggestion:hover, .label-suggestion[data-active="true"] { background: var(--hover); }
+.label-suggestion[data-create="true"] { color: var(--link); }
 
 .button {
   display: inline-flex;

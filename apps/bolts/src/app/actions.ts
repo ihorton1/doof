@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { Prisma } from "../generated/prisma/client";
-import { activeIdeaWhere, entryDraftSchema, ideaIdSchema, ideaTitleSchema, newIdeaDraftSchema, type SaveState } from "../lib/ideas";
+import { activeIdeaWhere, entryDraftSchema, ideaIdSchema, ideaLabelsSchema, ideaTitleSchema, newIdeaDraftSchema, type SaveState } from "../lib/ideas";
 import { getPrisma } from "../lib/prisma";
 import { requireSession } from "../lib/require-session";
 import { appPath } from "../lib/paths";
@@ -45,7 +45,9 @@ export async function createIdea(_previous: SaveState, formData: FormData): Prom
   const title = ideaTitleSchema.safeParse(formData.get("title") ?? "");
   if (!title.success) return { error: title.error.issues[0].message };
 
-  const result = await saveEntry(undefined, formData, title.data);
+  const labels = ideaLabelsSchema.safeParse(formData.getAll("labels"));
+  if (!labels.success) return { error: labels.error.issues[0].message };
+  const result = await saveEntry(undefined, formData, title.data, labels.data);
   if ("error" in result) return result;
   return redirectAfterAction(`/ideas/${result.ideaId}/`);
 }
@@ -66,6 +68,7 @@ async function saveEntry(
   ideaId: string | undefined,
   formData: FormData,
   title = "",
+  labels: string[] = [],
 ): Promise<{ error: string } | { saved: true; ideaId: string }> {
   const attachments = formData.getAll("images");
   if (attachments.some((attachment) => !(attachment instanceof File))) {
@@ -103,7 +106,7 @@ async function saveEntry(
     } else {
       const idea = await getPrisma().idea.create({
         data: {
-          title, dueAt: new Date(), pendingDismissal: true,
+          title, labels, dueAt: new Date(), pendingDismissal: true,
           ...(content.content || images.length > 0 ? { entries } : {}),
         },
       });
@@ -219,6 +222,30 @@ export async function updateIdeaTitle(ideaId: string, _previous: SaveState, form
       return { error: "This idea no longer exists. Return to your bolts." };
     }
     return { error: "Your title could not be saved. Please try again." };
+  }
+  revalidatePath(appPath());
+  revalidatePath(appPath("/search"));
+  revalidatePath(appPath(`/ideas/${id.data}`));
+  return { saved: true };
+}
+
+export async function updateIdeaLabels(ideaId: string, _previous: SaveState, formData: FormData): Promise<SaveState> {
+  await requireSession();
+  const id = ideaIdSchema.safeParse(ideaId);
+  if (!id.success) return { error: id.error.issues[0].message };
+  const labels = ideaLabelsSchema.safeParse(formData.getAll("labels"));
+  if (!labels.success) return { error: labels.error.issues[0].message };
+  try {
+    await getPrisma().idea.update({
+      where: { id: id.data, ...activeIdeaWhere },
+      data: { labels: labels.data },
+    });
+  } catch (error) {
+    console.error("Bolts: could not save labels", error);
+    if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+      return { error: "This bolt no longer exists. Return to your bolts." };
+    }
+    return { error: "Your labels could not be saved. Please try again." };
   }
   revalidatePath(appPath());
   revalidatePath(appPath("/search"));

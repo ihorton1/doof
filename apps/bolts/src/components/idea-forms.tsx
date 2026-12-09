@@ -1,8 +1,8 @@
 "use client";
 
-import React, { useActionState, useEffect, useRef, useState } from "react";
+import React, { useActionState, useEffect, useId, useRef, useState } from "react";
 import Image from "next/image";
-import { addEntry, archiveIdea, archiveIdeaAndReturn, createIdea, deleteIdea, dismissIdea, reactivateIdea, snoozeIdea } from "../app/actions";
+import { addEntry, archiveIdea, archiveIdeaAndReturn, createIdea, deleteIdea, dismissIdea, reactivateIdea, snoozeIdea, updateIdeaLabels } from "../app/actions";
 import { ideaLabel, type IdeaSummary, type SaveState } from "../lib/ideas";
 import { IdeaHeader } from "./idea-header";
 import { snoozeDays } from "../lib/idea-schedule";
@@ -10,21 +10,24 @@ import { validateEntryImages } from "../lib/entry-images";
 import { parseEntryContent } from "../lib/entry-todos";
 import { initialEntryUrl } from "../lib/initial-entry-url";
 import { appPath } from "../lib/paths";
+import { BoltLabels } from "./bolt-labels";
+import { LabelPicker } from "./label-picker";
 
-export function NewIdeaForm() {
+export function NewIdeaForm({ labelSuggestions = [] }: { labelSuggestions?: string[] }) {
   const [title, setTitle] = useState("");
   return (
     <>
       <IdeaHeader />
-      <NewEntryForm title={title} onTitleChange={setTitle} />
+      <NewEntryForm title={title} onTitleChange={setTitle} labelSuggestions={labelSuggestions} />
     </>
   );
 }
 
-export function NewEntryForm({ ideaId, title = "", onTitleChange, pendingDismissal = false, archived = false }: {
-  ideaId?: string; title?: string; onTitleChange?: (title: string) => void; pendingDismissal?: boolean; archived?: boolean;
+export function NewEntryForm({ ideaId, title = "", onTitleChange, pendingDismissal = false, archived = false, labelSuggestions = [] }: {
+  ideaId?: string; title?: string; onTitleChange?: (title: string) => void; pendingDismissal?: boolean; archived?: boolean; labelSuggestions?: string[];
 }) {
   const [content, setContent] = useState("");
+  const [labels, setLabels] = useState<string[]>([]);
   const [images, setImages] = useState<{ file: File; url: string }[]>([]);
   const imagesRef = useRef(images);
   const [imageError, setImageError] = useState("");
@@ -122,7 +125,7 @@ export function NewEntryForm({ ideaId, title = "", onTitleChange, pendingDismiss
   return (
     <form action={action} className="idea-form entry-form"
       onSubmit={() => { lookupRequest.current++; }}
-      data-swipe-home-blocked={Boolean(content || images.length > 0 || (!ideaId && title) || busy)}
+      data-swipe-home-blocked={Boolean(content || images.length > 0 || (!ideaId && (title || labels.some(Boolean))) || busy)}
       onPaste={(event) => {
       const files = Array.from(event.clipboardData.files);
       if (files.length === 0) return;
@@ -150,6 +153,7 @@ export function NewEntryForm({ ideaId, title = "", onTitleChange, pendingDismiss
           {titleLookup && titleLookup.url === entryUrl && !busy && (
             <p className="save-status" role="status">{titleLookup.message}</p>
           )}
+          <LabelPicker labels={labels} onChange={setLabels} suggestions={labelSuggestions} disabled={busy} />
         </>
       )}
       <label htmlFor="entry-content" className={ideaId ? undefined : "visually-hidden"}>{ideaId ? "Add to this idea" : "Entry"}</label>
@@ -196,6 +200,39 @@ export function NewEntryForm({ ideaId, title = "", onTitleChange, pendingDismiss
         <button type="submit" className="button button-primary" disabled={busy || failedImages.length > 0}>
           {pending ? "Saving..." : ideaId ? "Add entry" : "Save"}
         </button>
+      </div>
+    </form>
+  );
+}
+
+export function IdeaLabelsForm({ ideaId, labels, suggestions = [] }: { ideaId: string; labels: string[]; suggestions?: string[] }) {
+  const [editing, setEditing] = useState(false);
+  const [draft, setDraft] = useState(labels);
+  const id = useId();
+  const [state, action, pending] = useActionState<SaveState, FormData>(async (previous, data) => {
+    const result = await updateIdeaLabels(ideaId, previous, data);
+    if (result.saved) setEditing(false);
+    return result;
+  }, {});
+
+  if (!editing) {
+    return (
+      <div className="bolt-label">
+        <BoltLabels labels={labels} />
+        <button type="button" className="button button-secondary" onClick={() => {
+          setDraft(labels);
+          setEditing(true);
+        }}>{labels.length > 0 ? "Edit labels" : "Add labels"}</button>
+      </div>
+    );
+  }
+  return (
+    <form action={action} className="idea-form bolt-label" data-swipe-home-blocked="true">
+      <LabelPicker labels={draft} onChange={setDraft} suggestions={suggestions} disabled={pending} autoFocus errorId={state.error ? `${id}-error` : undefined} />
+      {state.error && <p id={`${id}-error`} role="alert" className="form-error">{state.error}</p>}
+      <div className="form-footer entry-actions">
+        <button type="button" className="button button-secondary" disabled={pending} onClick={() => setEditing(false)}>Cancel</button>
+        <button className="button button-primary" disabled={pending}>{pending ? "Saving..." : "Save labels"}</button>
       </div>
     </form>
   );

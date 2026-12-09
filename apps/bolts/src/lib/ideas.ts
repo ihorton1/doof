@@ -7,6 +7,26 @@ export const ideaTitleSchema = z.string()
   .trim()
   .max(200, "Keep the title to 200 characters or fewer.");
 
+export const ideaLabelSchema = z.string()
+  .trim()
+  .max(80, "Keep the label to 80 characters or fewer.");
+
+export const ideaLabelsSchema = z.array(ideaLabelSchema)
+  .transform((labels) => [...new Set(labels.filter(Boolean))]);
+
+export function getLabelOptions(query: string, suggestions: string[], selected: string[]) {
+  const value = query.trim();
+  if (!value) return [];
+  const options = suggestions
+    .filter((label) => !selected.includes(label) && label.toLowerCase().includes(value.toLowerCase()))
+    .slice(0, 8)
+    .map((label) => ({ value: label, create: false }));
+  if (!suggestions.includes(value) && !selected.includes(value)) {
+    options.push({ value, create: true });
+  }
+  return options;
+}
+
 export function ideaLabel(title: string) {
   return title || "Untitled bolt";
 }
@@ -43,6 +63,7 @@ export type SaveState = {
 export const ideaFeedSelect = {
   id: true,
   title: true,
+  labels: true,
   dueAt: true,
   createdAt: true,
   snoozeCount: true,
@@ -67,6 +88,7 @@ export type IdeaSummary = Prisma.IdeaGetPayload<{ select: typeof ideaFeedSelect 
 export type IdeaDetail = {
   id: string;
   title: string;
+  labels: string[];
   pendingDismissal: boolean;
   archivedAt: Date | null;
   entries: { id: string; content: string; linkedIdeaId: string | null; isTodo: boolean; completedAt: Date | null; createdAt: Date; images: { id: string }[] }[];
