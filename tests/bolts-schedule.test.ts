@@ -8,21 +8,22 @@ import nextCache from "next/cache";
 import { RequestCookies } from "next/dist/compiled/@edge-runtime/cookies";
 import { RequestCookiesAdapter } from "next/dist/server/web/spec-extension/adapters/request-cookies";
 import { londonDayAfter, londonDayStart, snoozeDays } from "../apps/bolts/src/lib/idea-schedule";
-import { getIdeaPage, ideaPageArgs, ideaPageRequestSchema, searchQuerySchema, type IdeaPageRequest } from "../apps/bolts/src/lib/idea-feed";
+import { getIdeaLabels, getIdeaPage, ideaPageArgs, ideaPageRequestSchema, searchQuerySchema, type IdeaPageRequest } from "../apps/bolts/src/lib/idea-feed";
 import { IdeaList } from "../apps/bolts/src/components/idea-list";
 import { IdeaDetail } from "../apps/bolts/src/components/idea-detail";
 import SearchPage from "../apps/bolts/src/app/search/page";
+import NewIdeaPage from "../apps/bolts/src/app/ideas/new/page";
 import IdeasLayout from "../apps/bolts/src/app/ideas/layout";
 import { createSessionCookieValue, SESSION_COOKIE_NAME } from "../apps/bolts/src/lib/auth";
 import { getPrisma } from "../apps/bolts/src/lib/prisma";
-import type { Idea, Prisma } from "../apps/bolts/src/generated/prisma/client";
+import { Prisma, type Idea } from "../apps/bolts/src/generated/prisma/client";
 import type { IdeaSummary } from "../apps/bolts/src/lib/ideas";
-import { addEntry, archiveIdea, archiveIdeaAndReturn, createIdea, dismissIdea, loadIdeaPage, reactivateIdea, snoozeIdea, updateIdeaTitle } from "../apps/bolts/src/app/actions";
+import { addEntry, archiveIdea, archiveIdeaAndReturn, createIdea, dismissIdea, loadIdeaPage, reactivateIdea, snoozeIdea, updateIdeaLabels, updateIdeaTitle } from "../apps/bolts/src/app/actions";
 
 const ideaId = "cmivnlm9w0000356l5ih14d7z";
 const dueRequest: IdeaPageRequest = { kind: "due", asOf: "2026-11-19T12:00:00.000Z", cursor: null };
 const record = {
-  id: ideaId, title: "A thought", createdAt: new Date("2026-01-01T00:00:00Z"),
+  id: ideaId, title: "A thought", labels: [], createdAt: new Date("2026-01-01T00:00:00Z"),
   updatedAt: new Date("2026-01-01T00:00:00Z"), deletedAt: null, archivedAt: null,
   dueAt: new Date("2026-01-01T00:00:00Z"), snoozeCount: 0, pendingDismissal: true,
 };
@@ -131,6 +132,9 @@ async function setup(t: TestContext, authenticated = true) {
   t.mock.method(nextHeaders, "headers", async () => headers);
   const revalidate = t.mock.method(nextCache, "revalidatePath", () => {});
   const prisma = getPrisma();
+  const groupBy = t.mock.fn<(_args: Prisma.IdeaGroupByArgs) => Promise<{ labels: string[] }[]>>(async () => [
+    { labels: ["Places", "\u{1f4da}"] }, { labels: ["\u{1f4da}"] },
+  ]);
   const findUnique = t.mock.fn<(_args: Prisma.IdeaFindUniqueArgs) => Promise<Idea | null>>(async () => ({ ...record }));
   const findMany = t.mock.fn<(_args: Prisma.IdeaFindManyArgs) => Promise<IdeaSummary[]>>(async () => Array.from({ length: 11 }, (_, i) => ({
     ...record, id: `${ideaId}${i}`, _count: { entries: 0 }, entries: [],
@@ -138,12 +142,12 @@ async function setup(t: TestContext, authenticated = true) {
   const updateMany = t.mock.fn<(_args: Prisma.IdeaUpdateManyArgs) => Promise<{ count: number }>>(async () => ({ count: 1 }));
   const update = t.mock.fn<(_args: Prisma.IdeaUpdateArgs) => Promise<Idea>>(async () => ({ ...record }));
   const create = t.mock.fn<(_args: Prisma.IdeaCreateArgs) => Promise<Idea>>(async () => ({ ...record }));
-  for (const [key, value] of Object.entries({ findUnique, findMany, updateMany, update, create })) {
+  for (const [key, value] of Object.entries({ findUnique, findMany, updateMany, update, create, groupBy })) {
     const original = Reflect.get(prisma.idea, key);
     Object.defineProperty(prisma.idea, key, { value, configurable: true, writable: true });
     t.after(() => Object.defineProperty(prisma.idea, key, { value: original, configurable: true, writable: true }));
   }
-  return { findUnique, findMany, updateMany, update, create, revalidate };
+  return { findUnique, findMany, updateMany, update, create, revalidate, groupBy };
 }
 
 test("pagination returns exactly ten items and a cursor for the last returned item", async (t) => {
@@ -319,7 +323,7 @@ test("title-only bolts save without creating an empty entry and keep the new-bol
     if (content !== undefined) data.set("content", content);
     await assert.rejects(() => createIdea({}, data), /NEXT_REDIRECT/);
     assert.deepEqual(create.mock.calls.at(-1)!.arguments[0].data, {
-      title: "A thought for later", dueAt: now, pendingDismissal: true,
+      title: "A thought for later", labels: [], dueAt: now, pendingDismissal: true,
     });
   }
   assert.deepEqual(revalidate.mock.calls.slice(0, 3).map((call) => call.arguments[0]), [
@@ -517,12 +521,140 @@ test("archived details offer reactivation rather than done-for-now", () => {
   assert.doesNotMatch(html, /bolt-archive-menu-form/);
 });
 
-test("search page prompts before searching and uses a base-path-aware GET form", async () => {
+test("search page prompts before searching and uses a base-path-aware GET form", async (t) => {
+  const { findMany } = await setup(t);
   const html = renderToStaticMarkup(await SearchPage({ searchParams: Promise.resolve({}) }));
   assert.match(html, /action="\/bolts\/search\/"/);
   assert.match(html, /method="get"/);
   assert.match(html, /name="q"/);
   assert.doesNotMatch(html, /class="idea-card"/);
+  assert.equal(findMany.mock.callCount(), 0);
+});
+
+test("the new-bolt page loads existing label suggestions for its chip editor", async (t) => {
+  const { groupBy } = await setup(t);
+  const page = await NewIdeaPage();
+  assert.equal(groupBy.mock.callCount(), 1);
+  assert.match(renderToStaticMarkup(page), /aria-label="Add labels"/);
+  assert.match(renderToStaticMarkup(page), /role="combobox"/);
+});
+
+test("multiple emoji and text labels can be created, changed and removed without rescheduling", async (t) => {
+  const { create, update, revalidate } = await setup(t);
+  const data = new FormData();
+  data.set("title", "Recommended book");
+  data.append("labels", "  \u{1f4da}  ");
+  data.append("labels", "Books, essays");
+  data.append("labels", "\u{1f4da}");
+  data.append("labels", " ");
+  await assert.rejects(() => createIdea({}, data), /NEXT_REDIRECT/);
+  assert.deepEqual(create.mock.calls[0].arguments[0].data.labels, ["\u{1f4da}", "Books, essays"]);
+  for (const submitted of [[" \u{1f4d6} ", "Books & essays"], ["Books & essays"], []]) {
+    data.delete("labels");
+    for (const label of submitted) data.append("labels", label);
+    assert.deepEqual(await updateIdeaLabels(ideaId, {}, data), { saved: true });
+    assert.deepEqual(update.mock.calls.at(-1)!.arguments[0], {
+      where: { id: ideaId, deletedAt: null }, data: { labels: submitted.map((label) => label.trim()) },
+    });
+  }
+  assert.deepEqual(revalidate.mock.calls.slice(-3).map((call) => call.arguments[0]), [
+    "/bolts/", "/bolts/search", `/bolts/ideas/${ideaId}`,
+  ]);
+});
+
+test("invalid labels and missing bolts report errors without saving", async (t) => {
+  const { create, update, revalidate } = await setup(t);
+  const data = new FormData();
+  data.set("title", "Book");
+  data.append("labels", "\u{1f4da}");
+  data.append("labels", "a".repeat(81));
+  assert.match((await createIdea({}, data)).error!, /80 characters/);
+  assert.match((await updateIdeaLabels(ideaId, {}, data)).error!, /80 characters/);
+  data.set("labels", "\u{1f4da}");
+  assert.ok((await updateIdeaLabels("invalid", {}, data)).error);
+  assert.equal(create.mock.callCount(), 0);
+  assert.equal(update.mock.callCount(), 0);
+  update.mock.mockImplementation(async () => {
+    throw new Prisma.PrismaClientKnownRequestError("Missing bolt", { code: "P2025", clientVersion: "test" });
+  });
+  const log = t.mock.method(console, "error", () => {});
+  assert.match((await updateIdeaLabels(ideaId, {}, data)).error!, /no longer exists/);
+  update.mock.mockImplementation(async () => { throw new Error("test database unavailable"); });
+  assert.match((await updateIdeaLabels(ideaId, {}, data)).error!, /could not be saved/);
+  assert.equal(log.mock.callCount(), 2);
+  assert.equal(revalidate.mock.callCount(), 0);
+});
+
+test("label changes authenticate before database access", async (t) => {
+  const { update } = await setup(t, false);
+  const data = new FormData();
+  data.set("labels", "\u{1f4da}");
+  await assert.rejects(() => updateIdeaLabels(ideaId, {}, data), /NEXT_REDIRECT/);
+  assert.equal(update.mock.callCount(), 0);
+});
+
+test("label-only and combined searches preserve exact labels through pagination without excluding archived bolts", async () => {
+  const label = "\u{1f4da} 50%_\\";
+  const cursor = { dueAt: record.dueAt.toISOString(), createdAt: record.createdAt.toISOString(), id: ideaId };
+  const request = ideaPageRequestSchema.parse({ kind: "search", query: "", label: ` ${label} `, cursor });
+  assert.ok(request.kind === "search");
+  const args = ideaPageArgs(request);
+  assert.deepEqual(args.where.AND.slice(0, 2), [{ deletedAt: null }, { labels: { has: label } }]);
+  assert.equal(args.where.AND.length, 3, "The cursor must be applied alongside the label");
+  const combined = ideaPageArgs({ ...request, query: "50%" });
+  assert.deepEqual(combined.where.AND.slice(0, 3), [
+    { deletedAt: null }, { labels: { has: label } },
+    { OR: [
+      { title: { contains: "50\\%", mode: "insensitive" } },
+      { entries: { some: { content: { contains: "50\\%", mode: "insensitive" } } } },
+    ] },
+  ]);
+  assert.equal(ideaPageRequestSchema.safeParse({ kind: "search", query: "", label: " ", cursor: null }).success, false);
+});
+
+test("label browsing lists distinct nonempty labels from non-deleted bolts, including archived ones", async (t) => {
+  const { groupBy } = await setup(t);
+  assert.deepEqual(await getIdeaLabels(), ["\u{1f4da}", "Places"]);
+  assert.deepEqual(groupBy.mock.calls[0].arguments[0], {
+    by: ["labels"], where: { deletedAt: null, labels: { isEmpty: false } },
+  });
+});
+
+test("search lists emoji labels below the form and keeps the selected label when searching text", async (t) => {
+  const { findMany } = await setup(t);
+  const label = "\u{1f4da}";
+  const document = parseDocument(renderToStaticMarkup(await SearchPage({
+    searchParams: Promise.resolve({ label, q: "a & b" }),
+  })));
+  const form = DomUtils.findOne((node) => node.name === "form", document.children)!;
+  const nav = DomUtils.findOne((node) => node.name === "nav" && node.attribs["aria-label"] === "Bolt labels", document.children)!;
+  assert.ok(form && nav);
+  assert.equal(form.nextSibling, nav);
+  const hidden = DomUtils.findOne((node) => node.name === "input" && node.attribs.name === "label", form.children)!;
+  assert.equal(hidden.attribs.value, label);
+  const links = DomUtils.findAll((node) => node.name === "a", nav.children);
+  const selected = links.find((node) => DomUtils.textContent(node) === label)!;
+  assert.equal(selected.attribs["aria-current"], "true");
+  assert.equal(selected.attribs.href, `/search?${new URLSearchParams({ q: "a & b", label })}`);
+  assert.equal(links[0].attribs.href, `/search?${new URLSearchParams({ q: "a & b" })}`);
+  assert.deepEqual(findMany.mock.calls[0].arguments[0].where?.AND, [
+    { deletedAt: null }, { labels: { has: label } },
+    { OR: [
+      { title: { contains: "a & b", mode: "insensitive" } },
+      { entries: { some: { content: { contains: "a & b", mode: "insensitive" } } } },
+    ] },
+  ]);
+});
+
+test("selecting a label without text loads bolts, while invalid label parameters display an error", async (t) => {
+  const { findMany } = await setup(t);
+  await SearchPage({ searchParams: Promise.resolve({ label: "\u{1f4da}" }) });
+  assert.equal(findMany.mock.callCount(), 1);
+  for (const label of ["x".repeat(81), ["Books", "Places"]]) {
+    const html = renderToStaticMarkup(await SearchPage({ searchParams: Promise.resolve({ label }) }));
+    assert.match(html, /role="alert"/);
+  }
+  assert.equal(findMany.mock.callCount(), 1);
 });
 
 test("invalid pagination requests and database read failures display errors", async (t) => {

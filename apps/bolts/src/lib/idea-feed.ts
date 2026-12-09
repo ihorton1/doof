@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { Prisma } from "../generated/prisma/client";
-import { activeIdeaWhere, ideaFeedSelect, ideaIdSchema, type IdeaSummary } from "./ideas";
+import { activeIdeaWhere, ideaFeedSelect, ideaIdSchema, ideaLabelSchema, type IdeaSummary } from "./ideas";
 import { getPrisma } from "./prisma";
 import { londonDayStart } from "./idea-schedule";
 
@@ -15,7 +15,12 @@ export type IdeaCursor = z.infer<typeof ideaCursorSchema>;
 
 export const ideaPageRequestSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("due"), asOf: z.iso.datetime(), cursor: ideaCursorSchema.nullable() }),
-  z.object({ kind: z.literal("search"), query: searchQuerySchema.min(1, "Enter a title or some entry text."), cursor: ideaCursorSchema.nullable() }),
+  z.object({
+    kind: z.literal("search"), query: searchQuerySchema,
+    label: ideaLabelSchema.optional(), cursor: ideaCursorSchema.nullable(),
+  }).refine((request) => Boolean(request.query || request.label), {
+    message: "Enter a title, some entry text or select a label.",
+  }),
 ]);
 export type IdeaPageRequest = z.infer<typeof ideaPageRequestSchema>;
 export type IdeaPage = { ideas: IdeaSummary[]; nextCursor: IdeaCursor | null };
@@ -31,13 +36,16 @@ export function ideaPageArgs(request: IdeaPageRequest, newToday = false) {
       createdAt: newToday ? { gte: start, lte: asOf } : { lt: start },
     });
   } else {
-    const literal = request.query.replace(/[\\%_]/g, "\\$&");
-    filters.push({
-      OR: [
-        { title: { contains: literal, mode: "insensitive" } },
-        { entries: { some: { content: { contains: literal, mode: "insensitive" } } } },
-      ],
-    });
+    if (request.label) filters.push({ labels: { has: request.label } });
+    if (request.query) {
+      const literal = request.query.replace(/[\\%_]/g, "\\$&");
+      filters.push({
+        OR: [
+          { title: { contains: literal, mode: "insensitive" } },
+          { entries: { some: { content: { contains: literal, mode: "insensitive" } } } },
+        ],
+      });
+    }
   }
   if (request.cursor) {
     const { dueAt, createdAt, id } = request.cursor;
@@ -62,6 +70,14 @@ export function ideaPageArgs(request: IdeaPageRequest, newToday = false) {
     take: IDEA_PAGE_SIZE + 1,
     select: ideaFeedSelect,
   } satisfies Prisma.IdeaFindManyArgs;
+}
+
+export async function getIdeaLabels(): Promise<string[]> {
+  const rows = await getPrisma().idea.groupBy({
+    by: ["labels"],
+    where: { ...activeIdeaWhere, labels: { isEmpty: false } },
+  });
+  return [...new Set(rows.flatMap((row) => row.labels))].sort((a, b) => a.localeCompare(b));
 }
 
 export async function getIdeaPage(request: IdeaPageRequest): Promise<IdeaPage> {

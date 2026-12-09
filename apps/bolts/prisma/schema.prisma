@@ -13,6 +13,7 @@ datasource db {
 model Idea {
   id               String      @id @default(cuid())
   title            String      @db.VarChar(200)
+  labels           String[]    @default([]) @db.VarChar(80)
   createdAt        DateTime    @default(now())
   updatedAt        DateTime    @updatedAt
   deletedAt        DateTime?

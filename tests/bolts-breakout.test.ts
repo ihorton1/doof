@@ -164,7 +164,7 @@ test("bolt links show lightning and internal navigation in entries, Links and fe
     createElement(EntryText, { text: linked.content, linkedIdeaId: newIdeaId }),
     createElement(IdeaLinks, { entries: [linked] }),
     createElement(IdeaList, {
-      page: { ideas: [{ id: ideaId, title: "Parent", dueAt: createdAt, createdAt, snoozeCount: 0, archivedAt: null, _count: { entries: 1 }, entries: [linked] }], nextCursor: null },
+      page: { ideas: [{ id: ideaId, title: "Parent", labels: [], dueAt: createdAt, createdAt, snoozeCount: 0, archivedAt: null, _count: { entries: 1 }, entries: [linked] }], nextCursor: null },
       request: { kind: "due", asOf: createdAt.toISOString(), cursor: null },
     }),
   ];

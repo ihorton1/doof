@@ -23,7 +23,7 @@ const imageId = "cmivnlm9w0002356l5ih14d7z";
 const secondImageId = "cmivnlm9w0003356l5ih14d7z";
 const idea = {
   id: ideaId, title: "", createdAt: new Date("2026-11-22T10:00:00Z"),
-  updatedAt: new Date("2026-11-22T10:00:00Z"), deletedAt: null, archivedAt: null,
+  updatedAt: new Date("2026-11-22T10:00:00Z"), deletedAt: null, archivedAt: null, labels: [],
   dueAt: new Date("2026-11-23T00:00:00Z"), snoozeCount: 0, pendingDismissal: true,
 };
 const entry: IdeaDetailData["entries"][number] = {

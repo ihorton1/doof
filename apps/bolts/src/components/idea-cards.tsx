@@ -8,6 +8,7 @@ import { EntryText } from "./entry-text";
 import { SwipeIdeaCard } from "./swipe-idea-card";
 import { EntryImages } from "./entry-images";
 import { ideaLabel } from "../lib/ideas";
+import { BoltLabels } from "./bolt-labels";
 
 export function IdeaCards({ initialPage, request, preview = false }: { initialPage: IdeaPage; request: IdeaPageRequest; preview?: boolean }) {
   const [page, setPage] = useState(initialPage);
@@ -62,7 +63,7 @@ export function IdeaCards({ initialPage, request, preview = false }: { initialPa
           <h2>{request.kind === "due" ? "Nothing due right now." : "No matching bolts."}</h2>
           <p>{request.kind === "due"
             ? "Add a new bolt, search your bolts, or come back when another thought is ready to revisit."
-            : "Try another title or a phrase from an entry. Snoozed and archived bolts are included."}</p>
+            : "Try another label, title or a phrase from an entry. Snoozed and archived bolts are included."}</p>
         </div>
       )}
       <ul className="idea-list" aria-label={request.kind === "due" ? "Your bolts" : "Search results"} aria-busy={loading}>
@@ -71,6 +72,7 @@ export function IdeaCards({ initialPage, request, preview = false }: { initialPa
           const content = (
             <>
               <Link className="idea-card-title" href={`/ideas/${idea.id}`}>{ideaLabel(idea.title)}</Link>
+              <BoltLabels labels={idea.labels} />
               {latestEntry && (
                 <div className={`idea-card-preview${latestEntry.completedAt ? " todo-completed" : ""}`}>
                   <time dateTime={latestEntry.createdAt.toISOString()}>
