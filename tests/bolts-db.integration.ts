@@ -4,7 +4,7 @@ import { after, test } from "node:test";
 import { config } from "dotenv";
 import { getPrisma } from "../apps/bolts/src/lib/prisma";
 import { activeIdeaWhere, ideaFeedSelect } from "../apps/bolts/src/lib/ideas";
-import { getIdeaLabels, getIdeaPage, type IdeaPageRequest } from "../apps/bolts/src/lib/idea-feed";
+import { getIdeaLabels, getIdeaPage, getOpenTodoPage, type IdeaPageRequest, type OpenTodoPage } from "../apps/bolts/src/lib/idea-feed";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { parseEntryContent } from "../apps/bolts/src/lib/entry-todos";
@@ -12,6 +12,56 @@ import { moveEntryToBolt } from "../apps/bolts/src/lib/entry-breakout";
 
 config({ path: path.resolve(import.meta.dirname, "../apps/bolts/.env"), quiet: true });
 after(() => getPrisma().$disconnect());
+
+test("open to-do search pages entries, filters their own text and parent labels, and excludes completed/deleted items", async () => {
+  const prisma = getPrisma();
+  const databases = await prisma.$queryRaw<{ name: string }[]>`SELECT current_database() AS name`;
+  assert.equal(databases[0].name, "bolts_dev", "Refusing to write test data outside bolts_dev");
+  const title = `To-do search ${randomUUID()}`;
+  const label = `\u{1f4da} ${randomUUID()}`;
+  const query = `${randomUUID()} 50%_\\`;
+  const createdAt = new Date("2026-12-01T12:00:00Z");
+  const task = { content: query, isTodo: true, createdAt };
+  try {
+    const parent = await prisma.idea.create({
+      data: {
+        title, labels: [label], dueAt: new Date("2100-01-01T00:00:00Z"),
+        entries: { create: [
+          ...Array.from({ length: 12 }, (_, i) => ({ ...task, content: `${query} ${i}` })),
+          { ...task, content: "Nonmatching open sibling" },
+          { ...task, completedAt: new Date() },
+          { ...task, isTodo: false },
+        ] },
+      },
+    });
+    for (const data of [
+      { labels: [label], archivedAt: new Date() },
+      { labels: [label], deletedAt: new Date() },
+      { labels: [] },
+    ]) {
+      await prisma.idea.create({ data: { title, ...data, entries: { create: task } } });
+    }
+    const first = await getOpenTodoPage({ query, label, cursor: null });
+    assert.equal(first.entries.length, 10);
+    assert.ok(first.nextCursor);
+    const second = await getOpenTodoPage({ query, label, cursor: first.nextCursor });
+    assert.equal(second.entries.length, 3);
+    assert.equal(second.nextCursor, null);
+    const rows = [...first.entries, ...second.entries];
+    assert.equal(new Set(rows.map((entry) => entry.id)).size, 13);
+    assert.equal(rows.filter((entry) => entry.idea.id === parent.id).length, 12);
+    assert.ok(rows.some((entry) => entry.idea.archivedAt !== null));
+    assert.ok(rows.every((entry) => entry.content.includes(query)));
+    assert.equal((await getOpenTodoPage({ query: query.toUpperCase(), label, cursor: null })).entries.length, 10);
+    const titlePage = await getOpenTodoPage({ query: title, label, cursor: null });
+    const titleNext = await getOpenTodoPage({ query: title, label, cursor: titlePage.nextCursor });
+    assert.equal([...titlePage.entries, ...titleNext.entries].length, 14, "Parent-title matches include all its open tasks, not notes or completed tasks");
+    const empty: OpenTodoPage = await getOpenTodoPage({ query, label: "Missing " + label, cursor: null });
+    assert.deepEqual(empty, { entries: [], nextCursor: null });
+  } finally {
+    await prisma.idea.deleteMany({ where: { title } });
+  }
+});
 
 test("emoji labels persist and browse archived bolts while excluding deleted and differently labelled bolts", async () => {
   const prisma = getPrisma();

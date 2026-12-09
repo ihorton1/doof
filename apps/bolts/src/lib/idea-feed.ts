@@ -26,6 +26,81 @@ export type IdeaPageRequest = z.infer<typeof ideaPageRequestSchema>;
 export type IdeaPage = { ideas: IdeaSummary[]; nextCursor: IdeaCursor | null };
 export type IdeaPageResult = { page: IdeaPage; error?: never } | { error: string; page?: never };
 
+export const openTodoFilterSchema = z.enum(["", "1"], { error: "Select To-dos to filter unfinished entries." });
+export const openTodoCursorSchema = ideaCursorSchema.omit({ dueAt: true });
+export type OpenTodoCursor = z.infer<typeof openTodoCursorSchema>;
+type OpenTodoRequest = { query: string; label?: string; cursor: OpenTodoCursor | null };
+
+const openTodoSelect = {
+  id: true,
+  content: true,
+  linkedIdeaId: true,
+  createdAt: true,
+  images: { orderBy: { position: "asc" }, select: { id: true } },
+  idea: { select: { id: true, title: true, archivedAt: true } },
+} satisfies Prisma.IdeaEntrySelect;
+
+export type OpenTodoPage = {
+  entries: Prisma.IdeaEntryGetPayload<{ select: typeof openTodoSelect }>[];
+  nextCursor: OpenTodoCursor | null;
+};
+
+export function ideaSearchHref({ query, label, openTodos, cursor }: {
+  query: string; label?: string; openTodos?: boolean; cursor?: OpenTodoCursor | null;
+}) {
+  const params = new URLSearchParams();
+  if (query) params.set("q", query);
+  if (label) params.set("label", label);
+  if (openTodos) {
+    params.set("openTodos", "1");
+    if (cursor) {
+      params.set("before", cursor.createdAt);
+      params.set("entry", cursor.id);
+    }
+  }
+  return `/search${params.size ? `?${params}` : ""}`;
+}
+
+export function openTodoPageArgs({ query, label, cursor }: OpenTodoRequest) {
+  const filters: Prisma.IdeaEntryWhereInput[] = [{
+    isTodo: true,
+    completedAt: null,
+    idea: { ...activeIdeaWhere, ...(label ? { labels: { has: label } } : {}) },
+  }];
+  if (query) {
+    const literal = query.replace(/[\\%_]/g, "\\$&");
+    filters.push({ OR: [
+      { content: { contains: literal, mode: "insensitive" } },
+      { idea: { title: { contains: literal, mode: "insensitive" } } },
+    ] });
+  }
+  if (cursor) {
+    const createdAt = new Date(cursor.createdAt);
+    filters.push({ OR: [
+      { createdAt: { lt: createdAt } },
+      { createdAt, id: { lt: cursor.id } },
+    ] });
+  }
+  return {
+    where: { AND: filters },
+    orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+    take: IDEA_PAGE_SIZE + 1,
+    select: openTodoSelect,
+  } satisfies Prisma.IdeaEntryFindManyArgs;
+}
+
+export async function getOpenTodoPage(request: OpenTodoRequest): Promise<OpenTodoPage> {
+  const rows = await getPrisma().ideaEntry.findMany(openTodoPageArgs(request));
+  const entries = rows.slice(0, IDEA_PAGE_SIZE);
+  const last = entries.at(-1);
+  return {
+    entries,
+    nextCursor: rows.length > IDEA_PAGE_SIZE && last ? {
+      createdAt: last.createdAt.toISOString(), id: last.id,
+    } : null,
+  };
+}
+
 export function ideaPageArgs(request: IdeaPageRequest, newToday = false) {
   const filters: Prisma.IdeaWhereInput[] = [activeIdeaWhere];
   if (request.kind === "due") {

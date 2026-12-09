@@ -71,7 +71,11 @@ export function IdeaCards({ initialPage, request, preview = false }: { initialPa
           const latestEntry = idea.entries[0];
           const content = (
             <>
-              <Link className="idea-card-title" href={`/ideas/${idea.id}`}>{ideaLabel(idea.title)}</Link>
+              {idea.title || request.kind !== "due" ? (
+                <Link className="idea-card-title" href={`/ideas/${idea.id}`}>{ideaLabel(idea.title)}</Link>
+              ) : (
+                <Link className="idea-card-open" href={`/ideas/${idea.id}`} aria-label="Untitled bolt" />
+              )}
               <BoltLabels labels={idea.labels} />
               {latestEntry && (
                 <div className={`idea-card-preview${latestEntry.completedAt ? " todo-completed" : ""}`}>
