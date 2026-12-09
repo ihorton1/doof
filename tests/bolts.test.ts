@@ -276,10 +276,34 @@ test("untitled bolts keep accessible navigation and expose Edit title without a 
   assert.match(html, /Edit title/);
   assert.doesNotMatch(html, /idea-title-input|Add title/);
   const feedHtml = renderToStaticMarkup(createElement(IdeaList, feed([{ ...idea, _count: { entries: 0 } }])));
-  assert.match(feedHtml, new RegExp(`href="/ideas/${ideaId}"[^>]*>Untitled bolt</a>`));
+  const document = parseDocument(feedHtml);
+  const link = DomUtils.findOne((node) => node.name === "a" && node.attribs.href === `/ideas/${ideaId}`, document.children)!;
+  assert.equal(link.attribs["aria-label"], "Untitled bolt");
+  assert.equal(DomUtils.textContent(link), "");
   assert.match(feedHtml, /Actions for Untitled bolt/);
   assert.match(feedHtml, /Snooze Untitled bolt for 1 day/);
   assert.match(feedHtml, /Archive Untitled bolt/);
+});
+
+test("untitled due cards show their entry and labels without a placeholder, while search keeps its title link", () => {
+  const page = feed([{
+    ...schedule, id: ideaId, title: "", labels: ["\u{1f4da}"], _count: { entries: 1 },
+    entries: [{
+      content: "A recommendation https://example.com/book", linkedIdeaId: null, isTodo: false,
+      completedAt: null, createdAt: new Date("2026-12-09T12:00:00Z"), images: [],
+    }],
+  }]);
+  for (const kind of ["due", "search"] as const) {
+    const request = kind === "due" ? page.request : { kind, query: "recommendation", cursor: null };
+    const document = parseDocument(renderToStaticMarkup(createElement(IdeaList, { ...page, request })));
+    const text = DomUtils.textContent(document);
+    assert.equal(text.includes("Untitled bolt"), kind === "search");
+    assert.match(text, /A recommendation/);
+    assert.match(text, /\u{1f4da}/u);
+    const links = DomUtils.findAll((node) => node.name === "a", document.children);
+    assert.ok(links.some((node) => node.attribs.href === `/ideas/${ideaId}`));
+    assert.ok(links.some((node) => node.attribs.href === "https://example.com/book"));
+  }
 });
 
 test("appearance has exactly two validated choices and reflects the stored theme", () => {

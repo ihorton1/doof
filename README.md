@@ -65,7 +65,8 @@ labels are ignored and duplicates are saved once. Existing single labels are
 preserved. Labelling never changes resurfacing.
 Nothing is saved until **Save** is used; **Due bolts** returns to the feed
 without creating an idea. Saving creates the bolt and, if provided, its first entry together and
-opens `/bolts/ideas/<id>/`. Untitled feed cards are labelled **Untitled bolt**.
+opens `/bolts/ideas/<id>/`. Untitled due-feed cards show the entry without a
+placeholder title; search-result cards are labelled **Untitled bolt**.
 Saved bolts show **Add entry** for adding further entries.
 When the initial entry is a single HTTP/HTTPS or `www.` link and you have not
 edited the title, Bolts suggests the page title after a short pause. It prefers
@@ -172,6 +173,16 @@ Below the search box, labels from non-deleted bolts appear as clickable filters,
 including labels used only on archived bolts. Select a label to browse its bolts,
 optionally narrow them with search text, or use **Clear label filter** to return
 to searching across labels. Labels match exactly, including case.
+The built-in **To-dos** filter beside the labels shows only unfinished to-do
+entries, not whole bolts. It uses each entry's existing to-do/completion state;
+it does not add a stored label. Combine it with a label to limit entries to
+bolts carrying that label, and with search text to match the entry's own text
+or its parent bolt's title (not unrelated sibling entries).
+Each result links back to its bolt and includes the entry's date, Markdown and
+images. Snoozed and archived bolts are included; deleted bolts and completed
+entries are excluded. Results are ordered newest first, ten entries per page;
+**Next page** keeps the text, label and To-dos filters. Select **To-dos** again
+to return to ordinary bolt results.
 **Archive** stops automatic resurfacing without deleting the bolt or its entries.
 Archived bolts remain searchable and readable, can still receive new entries, and are labelled
 **Archived**. **Reactivate** on the bolt's detail page returns it to the due feed

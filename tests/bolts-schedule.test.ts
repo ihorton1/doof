@@ -8,7 +8,10 @@ import nextCache from "next/cache";
 import { RequestCookies } from "next/dist/compiled/@edge-runtime/cookies";
 import { RequestCookiesAdapter } from "next/dist/server/web/spec-extension/adapters/request-cookies";
 import { londonDayAfter, londonDayStart, snoozeDays } from "../apps/bolts/src/lib/idea-schedule";
-import { getIdeaLabels, getIdeaPage, ideaPageArgs, ideaPageRequestSchema, searchQuerySchema, type IdeaPageRequest } from "../apps/bolts/src/lib/idea-feed";
+import {
+  getIdeaLabels, getIdeaPage, getOpenTodoPage, ideaPageArgs, ideaPageRequestSchema,
+  openTodoPageArgs, searchQuerySchema, type IdeaPageRequest, type OpenTodoPage,
+} from "../apps/bolts/src/lib/idea-feed";
 import { IdeaList } from "../apps/bolts/src/components/idea-list";
 import { IdeaDetail } from "../apps/bolts/src/components/idea-detail";
 import SearchPage from "../apps/bolts/src/app/search/page";
@@ -147,7 +150,11 @@ async function setup(t: TestContext, authenticated = true) {
     Object.defineProperty(prisma.idea, key, { value, configurable: true, writable: true });
     t.after(() => Object.defineProperty(prisma.idea, key, { value: original, configurable: true, writable: true }));
   }
-  return { findUnique, findMany, updateMany, update, create, revalidate, groupBy };
+  const todoFindMany = t.mock.fn<(_args: Prisma.IdeaEntryFindManyArgs) => Promise<OpenTodoPage["entries"]>>(async () => []);
+  const original = prisma.ideaEntry.findMany;
+  Object.defineProperty(prisma.ideaEntry, "findMany", { value: todoFindMany, configurable: true, writable: true });
+  t.after(() => Object.defineProperty(prisma.ideaEntry, "findMany", { value: original, configurable: true, writable: true }));
+  return { findUnique, findMany, updateMany, update, create, revalidate, groupBy, todoFindMany };
 }
 
 test("pagination returns exactly ten items and a cursor for the last returned item", async (t) => {
@@ -627,7 +634,7 @@ test("search lists emoji labels below the form and keeps the selected label when
     searchParams: Promise.resolve({ label, q: "a & b" }),
   })));
   const form = DomUtils.findOne((node) => node.name === "form", document.children)!;
-  const nav = DomUtils.findOne((node) => node.name === "nav" && node.attribs["aria-label"] === "Bolt labels", document.children)!;
+  const nav = DomUtils.findOne((node) => node.name === "nav" && node.attribs["aria-label"] === "Search filters", document.children)!;
   assert.ok(form && nav);
   assert.equal(form.nextSibling, nav);
   const hidden = DomUtils.findOne((node) => node.name === "input" && node.attribs.name === "label", form.children)!;
@@ -665,4 +672,118 @@ test("invalid pagination requests and database read failures display errors", as
   const log = t.mock.method(console, "error", () => {});
   assert.ok((await loadIdeaPage(dueRequest)).error);
   assert.equal(log.mock.callCount(), 1);
+});
+
+test("open to-do search filters entries themselves, combines parent labels and escapes literal text", () => {
+  const args = openTodoPageArgs({ query: "50%_\\", label: "\u{1f4da}", cursor: null });
+  assert.deepEqual(args.where.AND, [
+    { isTodo: true, completedAt: null, idea: { deletedAt: null, labels: { has: "\u{1f4da}" } } },
+    { OR: [
+      { content: { contains: "50\\%\\_\\\\", mode: "insensitive" } },
+      { idea: { title: { contains: "50\\%\\_\\\\", mode: "insensitive" } } },
+    ] },
+  ]);
+  assert.deepEqual(openTodoPageArgs({ query: "", cursor: null }).where.AND, [
+    { isTodo: true, completedAt: null, idea: { deletedAt: null } },
+  ]);
+  assert.equal(args.take, 11);
+  assert.deepEqual(args.orderBy, [{ createdAt: "desc" }, { id: "desc" }]);
+});
+
+test("open to-do pagination counts entries, including siblings, and uses a stable timestamp/ID cursor", async (t) => {
+  const { todoFindMany } = await setup(t);
+  const rows: OpenTodoPage["entries"] = Array.from({ length: 11 }, (_, i) => ({
+    id: `${ideaId}${i}`, content: `Open task ${i}`, linkedIdeaId: null, createdAt: record.createdAt,
+    images: [], idea: { id: ideaId, title: record.title, archivedAt: null },
+  }));
+  todoFindMany.mock.mockImplementation(async () => rows);
+  const page = await getOpenTodoPage({ query: "", label: "Books", cursor: null });
+  assert.deepEqual(page.entries, rows.slice(0, 10));
+  assert.deepEqual(page.nextCursor, { createdAt: record.createdAt.toISOString(), id: rows[9].id });
+  assert.deepEqual(openTodoPageArgs({ query: "", label: "Books", cursor: page.nextCursor }).where.AND, [
+    { isTodo: true, completedAt: null, idea: { deletedAt: null, labels: { has: "Books" } } },
+    { OR: [
+      { createdAt: { lt: record.createdAt } },
+      { createdAt: record.createdAt, id: { lt: rows[9].id } },
+    ] },
+  ]);
+  todoFindMany.mock.mockImplementation(async () => [rows[10]]);
+  assert.deepEqual(await getOpenTodoPage({ query: "", label: "Books", cursor: page.nextCursor }), {
+    entries: [rows[10]], nextCursor: null,
+  });
+});
+
+test("the To-dos filter works without text or labels and can be selected before any search", async (t) => {
+  const { findMany, todoFindMany } = await setup(t);
+  const initial = parseDocument(renderToStaticMarkup(await SearchPage({ searchParams: Promise.resolve({}) })));
+  const toggle = DomUtils.findOne((node) => node.name === "a" && DomUtils.textContent(node).includes("To-dos"), initial.children)!;
+  assert.equal(toggle.attribs.href, "/search?openTodos=1");
+  assert.equal(todoFindMany.mock.callCount(), 0);
+  const filtered = renderToStaticMarkup(await SearchPage({ searchParams: Promise.resolve({ openTodos: "1" }) }));
+  assert.match(filtered, /No matching open to-dos/);
+  assert.doesNotMatch(filtered, /No matching bolts|Include completed/);
+  assert.equal(todoFindMany.mock.callCount(), 1);
+  assert.equal(findMany.mock.callCount(), 0);
+});
+
+test("to-do results show individual entries with parent links, attachments and persistent combined filters", async (t) => {
+  const { findMany, todoFindMany } = await setup(t);
+  const query = "a & b";
+  const label = "\u{1f4da}";
+  todoFindMany.mock.mockImplementation(async () => Array.from({ length: 11 }, (_, i) => ({
+    id: `${ideaId}${i}`, content: `Open **task** ${i} https://example.com`, linkedIdeaId: null,
+    createdAt: record.createdAt, images: i === 0 ? [{ id: `${ideaId}image` }] : [],
+    idea: { id: ideaId, title: "", archivedAt: record.createdAt },
+  })));
+  const document = parseDocument(renderToStaticMarkup(await SearchPage({
+    searchParams: Promise.resolve({ q: query, label, openTodos: "1" }),
+  })));
+  const results = DomUtils.findOne((node) => node.attribs["aria-label"] === "Open to-do search results", document.children)!;
+  const items = DomUtils.findAll((node) => node.name === "li", results.children);
+  assert.equal(items.length, 10, "Multiple tasks in one bolt must remain distinct results");
+  assert.match(DomUtils.textContent(items[0]), /Untitled bolt.*Archived.*Open task 0/);
+  assert.equal(DomUtils.findAll((node) => node.name === "a" && node.attribs.href === `/ideas/${ideaId}`, results.children).length, 10);
+  assert.ok(DomUtils.findOne((node) => node.name === "strong" && DomUtils.textContent(node) === "task", results.children));
+  assert.ok(DomUtils.findOne((node) => node.name === "img", results.children));
+  assert.ok(DomUtils.findOne((node) => node.name === "a" && node.attribs.href === "https://example.com", results.children));
+  const form = DomUtils.findOne((node) => node.name === "form", document.children)!;
+  const hidden = DomUtils.findAll((node) => node.name === "input" && node.attribs.type === "hidden", form.children);
+  assert.deepEqual(hidden.map((node) => [node.attribs.name, node.attribs.value]), [["label", label], ["openTodos", "1"]]);
+  const nav = DomUtils.findOne((node) => node.attribs["aria-label"] === "Search filters", document.children)!;
+  const links = DomUtils.findAll((node) => node.name === "a", nav.children);
+  const toggle = links.find((node) => DomUtils.textContent(node).includes("To-dos"))!;
+  assert.equal(toggle.attribs["aria-current"], "true");
+  assert.equal(toggle.attribs.href, `/search?${new URLSearchParams({ q: query, label })}`);
+  assert.equal(links[0].attribs.href, `/search?${new URLSearchParams({ q: query, openTodos: "1" })}`);
+  const places = links.find((node) => DomUtils.textContent(node) === "Places")!;
+  assert.equal(places.attribs.href, `/search?${new URLSearchParams({ q: query, label: "Places", openTodos: "1" })}`);
+  const next = DomUtils.findOne((node) => node.name === "a" && DomUtils.textContent(node) === "Next page", document.children)!;
+  const nextParams = new URL(next.attribs.href, "http://localhost").searchParams;
+  assert.deepEqual(Object.fromEntries(nextParams), {
+    q: query, label, openTodos: "1", before: record.createdAt.toISOString(), entry: `${ideaId}9`,
+  });
+  await SearchPage({ searchParams: Promise.resolve(Object.fromEntries(nextParams)) });
+  assert.deepEqual(todoFindMany.mock.calls[1].arguments[0], openTodoPageArgs({
+    query, label, cursor: { createdAt: record.createdAt.toISOString(), id: `${ideaId}9` },
+  }));
+  assert.equal(findMany.mock.callCount(), 0);
+});
+
+test("invalid to-do filters and page cursors show errors without querying entries", async (t) => {
+  const { todoFindMany, findMany } = await setup(t);
+  for (const params of [
+    { openTodos: "yes" }, { openTodos: ["1", "1"] },
+    { openTodos: "1", before: "invalid", entry: ideaId },
+    { openTodos: "1", before: record.createdAt.toISOString() },
+    { openTodos: "1", entry: ideaId },
+    { openTodos: "1", before: [record.createdAt.toISOString()], entry: ideaId },
+    { openTodos: "1", before: record.createdAt.toISOString(), entry: "invalid" },
+    { openTodos: "1", q: "x".repeat(201) },
+    { openTodos: "1", label: ["Books", "Places"] },
+  ]) {
+    const html = renderToStaticMarkup(await SearchPage({ searchParams: Promise.resolve(params) }));
+    assert.match(html, /role="alert"/);
+  }
+  assert.equal(todoFindMany.mock.callCount(), 0);
+  assert.equal(findMany.mock.callCount(), 0);
 });
